@@ -1,0 +1,64 @@
+/**
+ * Axios 全局请求封装
+ *
+ * 能力：
+ * 1. 统一 baseURL 与超时时间；
+ * 2. 请求拦截：自动携带 Authorization: Bearer <token>；
+ * 3. 响应拦截：统一 ElMessage 错误提示，401 时清除登录态并跳转登录页。
+ *
+ * 使用方式：
+ *   import request from '@/utils/request'
+ *   request.get('/devices') / request.post('/login', data)
+ */
+import axios from 'axios'
+import { ElMessage } from 'element-plus'
+import router from '@/router'
+import { useUserStore } from '@/store/user'
+
+const service = axios.create({
+  baseURL: 'http://localhost:8080/api',
+  timeout: 10000
+})
+
+/* ========== 请求拦截器 ========== */
+service.interceptors.request.use(
+  (config) => {
+    // 注意：store 必须在拦截器内部获取，保证 Pinia 已完成安装
+    const userStore = useUserStore()
+
+    if (userStore.token) {
+      config.headers.Authorization = `Bearer ${userStore.token}`
+    }
+    return config
+  },
+  (error) => Promise.reject(error)
+)
+
+/* ========== 响应拦截器 ========== */
+service.interceptors.response.use(
+  // 成功响应：直接返回后端数据本体（response.data）
+  (response) => response.data,
+  (error) => {
+    const status = error.response?.status
+
+    // 401：登录态失效 → 清除 token 并跳转登录页
+    if (status === 401) {
+      const userStore = useUserStore()
+      userStore.resetAuth()
+      ElMessage.error('登录状态已失效，请重新登录')
+      router.replace({
+        path: '/login',
+        query: { redirect: router.currentRoute.value.fullPath }
+      })
+    } else {
+      // 其他错误：优先取后端 message，其次取 axios 错误信息
+      const message =
+        error.response?.data?.message || error.message || '网络异常，请稍后重试'
+      ElMessage.error(message)
+    }
+
+    return Promise.reject(error)
+  }
+)
+
+export default service

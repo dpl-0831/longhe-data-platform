@@ -1,0 +1,207 @@
+/**
+ * 全局主题样式 —— 智慧农业综合管理平台
+ *
+ * 设计风格：顶部悬浮灵动岛 + 沉浸式大圆角卡片
+ * 核心色板：
+ * - 主题绿   #10B981
+ * - 深绿文字 #2E7D32
+ * - 浅绿标签 #E8F5E9
+ * - 主文字   #111827
+ * - 次文字   #4B5563
+ * - 弱文字   #9CA3AF
+ * - 页面底色 #F5F5F6
+ * - 卡片纯白 #FFFFFF
+ * - 分割线   #F1F5F9
+ *
+ * 职责：
+ * 1. 覆盖 Element Plus 主题变量，去除默认重色边框；
+ * 2. 定义顶部悬浮导航栏内水平菜单的"浅灰圆角选中"样式；
+ * 3. 定义内容区卡片的 16px 圆角 + 柔和阴影；
+ * 4. 全局 reset 与滚动条美化。
+ */
+
+/* ========== 1. Element Plus 主题变量覆盖 ========== */
+:root {
+  --el-color-primary: #10b981;
+
+  /* 基于 #10B981 生成的色阶，保证 hover / disabled 等状态和谐 */
+  --el-color-primary-light-3: #58cea7;
+  --el-color-primary-light-5: #88dcc0;
+  --el-color-primary-light-7: #b7ead9;
+  --el-color-primary-light-8: #cff1e6;
+  --el-color-primary-light-9: #e7f8f2;
+  --el-color-primary-dark-2: #0d9467;
+
+  /* 边框统一调至极淡，去除传统后台的"框线感" */
+  --el-border-color: #f1f5f9;
+  --el-border-color-light: #f1f5f9;
+  --el-border-color-lighter: #f1f5f9;
+
+  --el-border-radius-base: 8px;
+  --el-text-color-primary: #111827;
+  --el-text-color-regular: #4b5563;
+}
+
+/* ========== 2. 顶栏水平菜单：浅灰圆角，无边框无下划线 ========== */
+.floating-header {
+  .el-menu--horizontal {
+    /* 用官方 CSS 变量接管配色 */
+    --el-menu-bg-color: transparent;
+    --el-menu-text-color: #111827;
+    --el-menu-active-color: #111827;
+    --el-menu-hover-bg-color: #f5f5f6;
+    --el-menu-border-color: transparent;
+
+    display: flex;
+    align-items: center; /* 让 40px 菜单项在行内垂直居中，避免与下拉标题错位 */
+    width: auto;
+    background-color: transparent;
+    border-bottom: none; /* 去掉水平菜单默认底边线 */
+  }
+
+  .el-menu--horizontal .el-menu-item {
+    height: 40px;
+    line-height: 40px;
+    margin: 0 4px;
+    padding: 0 18px;
+    border: none;
+    border-bottom: none;
+    border-radius: 8px;
+    color: #111827;
+    font-size: 14px;
+    transition: background-color 0.2s, color 0.2s;
+
+    /* 悬浮与选中统一为浅灰圆角背景，文字保持黑色 */
+    &:hover,
+    &:focus {
+      background-color: #f5f5f6;
+      color: #111827;
+    }
+
+    &.is-active {
+      background-color: #f5f5f6;
+      color: #111827;
+      border-bottom: none;
+      font-weight: 600;
+    }
+  }
+
+  /* 一级下拉菜单标题（如「系统管理」）
+     注意：选择器必须与 Element Plus 的
+     `.el-menu--horizontal > .el-sub-menu .el-sub-menu__title` 同为 (0,3,0)，
+     否则其默认 60px 高度会覆盖这里的 40px，导致菜单项整体上移、上下不居中。 */
+  .el-menu--horizontal > .el-sub-menu .el-sub-menu__title {
+    height: 40px;
+    line-height: 40px;
+    margin: 0 4px;
+    padding: 0 18px;
+    border-radius: 8px;
+    color: #111827;
+    font-size: 14px;
+
+    &:hover {
+      background-color: #f5f5f6;
+      color: #111827;
+    }
+
+    .el-sub-menu__icon-arrow {
+      color: #9ca3af;
+    }
+  }
+}
+
+/* 下拉子菜单：挂载在 body 上，需全局覆盖（悬浮白底 + 圆角阴影） */
+.el-menu--popup {
+  --el-menu-bg-color: #ffffff;
+  --el-menu-text-color: #4b5563;
+  --el-menu-hover-bg-color: #f5f5f6;
+  --el-menu-active-color: #10b981;
+  --el-menu-border-color: transparent;
+
+  padding: 6px;
+  border: none;
+  border-radius: 12px;
+  background-color: #ffffff !important;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.1);
+
+  .el-menu-item {
+    height: 36px;
+    line-height: 36px;
+    margin: 2px 0;
+    padding: 0 16px !important;
+    border-radius: 8px;
+    color: #4b5563;
+
+    &:hover {
+      background-color: #f5f5f6;
+      color: #111827;
+    }
+
+    /* 当前选中子项 */
+    &.is-active {
+      background-color: #ecfdf5;
+      color: #10b981;
+      font-weight: 600;
+    }
+  }
+}
+
+/* ========== 3. 内容区卡片：16px 大圆角 + 柔和阴影 ========== */
+.main-content {
+  .el-card {
+    background-color: #ffffff;
+    border: none;
+    border-radius: 16px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.04);
+  }
+
+  .el-card__header {
+    border-bottom: none;
+    font-weight: 600;
+    color: #111827;
+  }
+}
+
+/* ========== 4. 全局基础样式 ========== */
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  width: 100%;
+  height: 100%;
+  overflow: hidden; /* 页面滚动交给布局容器 */
+  font-family: 'Helvetica Neue', Helvetica, 'PingFang SC', 'Microsoft YaHei',
+    Arial, sans-serif;
+  font-size: 14px;
+  color: #4b5563;
+  background-color: #f5f5f6; /* 极浅高级灰 */
+}
+
+a {
+  text-decoration: none;
+  color: inherit;
+}
+
+/* 滚动条美化（Webkit 内核浏览器）：细、浅、无存在感 */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: #e5e7eb;
+  border-radius: 3px;
+
+  &:hover {
+    background-color: #9ca3af;
+  }
+}
+
+::-webkit-scrollbar-track {
+  background-color: transparent;
+}
