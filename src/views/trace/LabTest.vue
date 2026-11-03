@@ -1,0 +1,122 @@
+<!--
+ 页面：农残检测管理
+ 路由：/trace/lab
+ 模块：质量溯源（成员B）
+-->
+<template>
+  <div class="page">
+    <el-card shadow="never" class="search-card">
+      <el-form :inline="true" :model="query">
+        <el-form-item label="批次号">
+          <el-input v-model="query.keyword" placeholder="批次号" clearable style="width: 180px" />
+        </el-form-item>
+        <el-form-item label="检测结果">
+          <el-select v-model="query.result" placeholder="全部" clearable style="width: 130px">
+            <el-option label="合格" value="合格" />
+            <el-option label="不合格" value="不合格" />
+          </el-select>
+        </el-form-item>
+        <el-form-item>
+          <el-button type="primary" @click="handleSearch">查询</el-button>
+        </el-form-item>
+      </el-form>
+    </el-card>
+
+    <el-card shadow="never">
+      <template #header>
+        <div class="card-header">
+          <span>农残检测记录</span>
+          <el-button type="primary" @click="recordVisible = true">+ 录入检测结果</el-button>
+        </div>
+      </template>
+      <el-table :data="filteredList" border stripe>
+        <el-table-column prop="batchNo" label="批次号" width="160" />
+        <el-table-column prop="item" label="检测项目" min-width="140" />
+        <el-table-column label="检测结果" width="90">
+          <template #default="{ row }">
+            <el-tag :type="row.result === '合格' ? 'success' : 'danger'">{{ row.result }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="value" label="检测值" width="110" />
+        <el-table-column prop="standard" label="限量标准" width="110" />
+        <el-table-column prop="tester" label="检测人" width="90" />
+        <el-table-column prop="date" label="检测日期" width="110" />
+        <el-table-column label="报告" width="100">
+          <template #default>
+            <el-button link type="primary">查看PDF</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+      <el-pagination class="pager" layout="total, prev, pager, next" :total="filteredList.length" :page-size="10" background />
+    </el-card>
+
+    <el-dialog v-model="recordVisible" title="录入检测结果" width="520px">
+      <el-form :model="recordForm" label-width="90px">
+        <el-form-item label="批次号">
+          <el-select v-model="recordForm.batchNo" style="width: 100%">
+            <el-option v-for="b in batches" :key="b" :label="b" :value="b" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="检测项目"><el-input v-model="recordForm.item" /></el-form-item>
+        <el-form-item label="检测值"><el-input v-model="recordForm.value" /></el-form-item>
+        <el-form-item label="限量标准"><el-input v-model="recordForm.standard" /></el-form-item>
+        <el-form-item label="检测结果">
+          <el-radio-group v-model="recordForm.result">
+            <el-radio label="合格">合格</el-radio>
+            <el-radio label="不合格">不合格</el-radio>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item label="报告上传">
+          <el-upload action="#" :auto-upload="false" drag>
+            <div>点击或拖拽上传检测报告 PDF</div>
+          </el-upload>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="recordVisible = false">取消</el-button>
+        <el-button type="primary" @click="saveRecord">保存</el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<script setup>
+import { ref, reactive, computed } from 'vue'
+import { ElMessage } from 'element-plus'
+
+const batches = ['PC-20260505-001', 'PC-20260520-002', 'PC-20260601-003', 'PC-20260515-004']
+const query = reactive({ keyword: '', result: '' })
+
+const list = ref([
+  { id: 1, batchNo: 'PC-20260505-001', item: '有机磷类农药残留', result: '合格', value: '0.02 mg/kg', standard: '≤0.5 mg/kg', tester: '质监科', date: '2026-05-06' },
+  { id: 2, batchNo: 'PC-20260520-002', item: '菊酯类农药残留', result: '合格', value: '0.01 mg/kg', standard: '≤0.3 mg/kg', tester: '质监科', date: '2026-05-21' },
+  { id: 3, batchNo: 'PC-20260505-001', item: '重金属铅', result: '不合格', value: '0.22 mg/kg', standard: '≤0.1 mg/kg', tester: '质监科', date: '2026-05-06' },
+  { id: 4, batchNo: 'PC-20260601-003', item: '有机磷类农药残留', result: '合格', value: '0.05 mg/kg', standard: '≤0.5 mg/kg', tester: '质监科', date: '2026-06-02' }
+])
+
+const filteredList = computed(() => list.value.filter(item =>
+  (!query.keyword || item.batchNo.includes(query.keyword)) &&
+  (!query.result || item.result === query.result)
+))
+
+const recordVisible = ref(false)
+const recordForm = reactive({ batchNo: '', item: '有机磷类农药残留', value: '', standard: '≤0.5 mg/kg', result: '合格' })
+
+const saveRecord = () => {
+  if (!recordForm.batchNo) {
+    ElMessage.warning('请选择批次')
+    return
+  }
+  list.value.unshift({ id: Date.now(), date: new Date().toISOString().slice(0, 10), tester: '质监科', ...recordForm })
+  ElMessage.success('检测结果已录入')
+  recordVisible.value = false
+}
+
+const handleSearch = () => {}
+</script>
+
+<style scoped>
+.search-card { margin-bottom: 16px; }
+.card-header { display: flex; justify-content: space-between; align-items: center; }
+.pager { margin-top: 16px; display: flex; justify-content: flex-end; }
+</style>
