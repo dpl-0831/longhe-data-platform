@@ -39,8 +39,64 @@ const menus = [
   { path: '/device', title: '设备管理' },
   { path: '/analysis/trend', title: '环境分析' },
   { path: '/monitor', title: '视频监控' },
-  { path: '/gis', title: 'GIS地图' },
-  { path: '/alert', title: '告警中心' },
+  {
+    // GIS：园区地图 + 远端分支带来的图层配置
+    path: '/gis',
+    title: 'GIS地图',
+    children: [
+      { path: '/gis', title: '园区地图' },
+      { path: '/gis/layers', title: '图层配置' }
+    ]
+  },
+  {
+    // 告警中心：总览 + 远端分支带来的规则 / 列表 / 处理
+    path: '/alert',
+    title: '告警中心',
+    children: [
+      { path: '/alert', title: '告警总览' },
+      { path: '/alerts/rules', title: '告警规则' },
+      { path: '/alerts/list', title: '告警列表' },
+      { path: '/alerts/detail', title: '告警处理' }
+    ]
+  },
+  {
+    // 生产农事（远端分支合入）
+    path: '/farm',
+    title: '生产农事',
+    children: [
+      { path: '/farm/parcels', title: '地块大棚' },
+      { path: '/farm/plans', title: '农事计划' },
+      { path: '/farm/tasks', title: '工单派发' },
+      { path: '/farm/ledger', title: '农事台账' },
+      { path: '/farm/staff', title: '人员管理' }
+    ]
+  },
+  {
+    // 农资管理（远端分支合入）
+    path: '/inventory',
+    title: '农资管理',
+    children: [
+      { path: '/inventory/list', title: '农资库存' },
+      { path: '/inventory/record', title: '出入库登记' },
+      { path: '/inventory/pesticide', title: '农药台账' }
+    ]
+  },
+  {
+    // 质量溯源（远端分支合入）
+    path: '/trace',
+    title: '质量溯源',
+    children: [
+      { path: '/trace/batches', title: '采收批次' },
+      { path: '/trace/qrcode', title: '溯源码生成' },
+      { path: '/trace/config', title: '溯源配置' },
+      { path: '/trace/lab', title: '农残检测' }
+    ]
+  },
+  {
+    // 数据导出（远端分支合入）
+    path: '/iot/export',
+    title: '数据导出'
+  },
   {
     // 一级分组：index 同样使用路径，与 el-menu-item 的约定保持一致
     path: '/system',

@@ -1,0 +1,113 @@
+<!--
+ 页面：批次采收登记
+ 路由：/trace/batches/edit
+ 模块：质量溯源（成员B）
+-->
+<template>
+  <div class="page">
+    <el-card shadow="never">
+      <template #header>
+        <div class="card-header">
+          <span>批次采收登记</span>
+          <el-button @click="router.back()">返回</el-button>
+        </div>
+      </template>
+
+      <el-form :model="form" :rules="rules" ref="formRef" label-width="110px" style="max-width: 720px">
+        <el-form-item label="批次号">
+          <el-input v-model="form.batchNo" disabled>
+            <template #append>
+              <el-button @click="genBatchNo">自动生成</el-button>
+            </template>
+          </el-input>
+        </el-form-item>
+        <div class="grid">
+          <el-form-item label="地块" prop="parcel">
+            <el-select v-model="form.parcel" style="width: 100%">
+              <el-option v-for="p in parcels" :key="p" :label="p" :value="p" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="作物" prop="crop">
+            <el-select v-model="form.crop" style="width: 100%">
+              <el-option v-for="c in crops" :key="c" :label="c" :value="c" />
+            </el-select>
+          </el-form-item>
+        </div>
+        <div class="grid">
+          <el-form-item label="采收日期" prop="date">
+            <el-date-picker v-model="form.date" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
+          </el-form-item>
+          <el-form-item label="产量(kg)" prop="yield">
+            <el-input-number v-model="form.yield" :min="0" style="width: 100%" />
+          </el-form-item>
+        </div>
+        <div class="grid">
+          <el-form-item label="等级" prop="grade">
+            <el-select v-model="form.grade" style="width: 100%">
+              <el-option label="特级" value="特级" />
+              <el-option label="一级" value="一级" />
+              <el-option label="二级" value="二级" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="采收人" prop="picker">
+            <el-input v-model="form.picker" />
+          </el-form-item>
+        </div>
+        <el-form-item label="检测报告上传">
+          <el-upload action="#" :auto-upload="false" drag>
+            <div>点击或拖拽上传农残检测报告 PDF</div>
+          </el-upload>
+        </el-form-item>
+        <el-form-item label="备注">
+          <el-input v-model="form.remark" type="textarea" :rows="3" />
+        </el-form-item>
+        <el-form-item>
+          <el-button type="primary" @click="handleSave">保存并生成批次号</el-button>
+          <el-button @click="router.back()">取消</el-button>
+        </el-form-item>
+      </el-form>
+    </el-card>
+  </div>
+</template>
+
+<script setup>
+import { reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
+
+const router = useRouter()
+const formRef = ref()
+const parcels = ['一号温室大棚', '二号温室大棚', '草莓育苗棚', '果园地块1号']
+const crops = ['番茄', '黄瓜', '草莓', '柑橘']
+
+const form = reactive({
+  batchNo: '', parcel: '', crop: '', date: '', yield: 100, grade: '一级', picker: '', remark: ''
+})
+
+const rules = {
+  parcel: [{ required: true, message: '请选择地块', trigger: 'change' }],
+  crop: [{ required: true, message: '请选择作物', trigger: 'change' }],
+  date: [{ required: true, message: '请选择采收日期', trigger: 'change' }],
+  picker: [{ required: true, message: '请输入采收人', trigger: 'blur' }]
+}
+
+const genBatchNo = () => {
+  const d = new Date().toISOString().slice(0, 10).replace(/-/g, '')
+  const seq = String(Math.floor(Math.random() * 900) + 100)
+  form.batchNo = `PC-${d}-${seq}`
+}
+
+const handleSave = () => {
+  formRef.value.validate(valid => {
+    if (!valid) return
+    if (!form.batchNo) genBatchNo()
+    ElMessage.success('批次登记成功：' + form.batchNo)
+    router.push('/trace/batches')
+  })
+}
+</script>
+
+<style scoped>
+.card-header { display: flex; justify-content: space-between; align-items: center; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 20px; }
+</style>

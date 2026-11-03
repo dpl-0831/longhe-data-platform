@@ -24,7 +24,11 @@ import {
 } from '@element-plus/icons-vue'
 
 /* ========== 1. 顶部指标数据 ========== */
-const kpiList = [
+/**
+ * 使用 ref 包裹，便于实时模拟时驱动视图更新。
+ * value 保持字符串，直接渲染时不会带上单位小数。
+ */
+const kpiList = ref([
   {
     label: '今日均温',
     value: '26.5',
@@ -37,7 +41,7 @@ const kpiList = [
   },
   {
     label: '土壤湿度',
-    value: '65',
+    value: '65.0',
     unit: '%',
     icon: Odometer,
     iconClass: 'kpi-icon--blue',
@@ -65,7 +69,7 @@ const kpiList = [
     trendType: '',
     valueClass: 'kpi-value--danger' // 红色数字
   }
-]
+])
 
 /* ========== 2. 图表数据 ========== */
 /** 24 小时时间轴 */
@@ -277,13 +281,95 @@ const handleResize = () => {
   donutChart?.resize()
 }
 
+/* ========== 5. 实时数据模拟 ========== */
+
+/** 定时器句柄，onUnmounted 中必须清除，否则组件销毁后仍在执行 */
+let refreshTimer = null
+
+/**
+ * 生成 ±amplitude 范围内的随机偏移量。
+ * Math.random() * 2 - 1 的结果落在 [-1, 1)，乘以振幅即为浮动幅度。
+ */
+const randomDelta = (amplitude) => (Math.random() * 2 - 1) * amplitude
+
+/**
+ * 让数值在 min ~ max 区间内小幅浮动，并按 digits 保留小数。
+ * 加上下限是为了避免长时间随机游走后数值飘离合理范围。
+ *
+ * @param {number} current 当前值
+ * @param {number} amplitude 单次浮动振幅（如 0.5）
+ * @param {number} digits 保留小数位
+ * @param {number} min 允许下限
+ * @param {number} max 允许上限
+ */
+const drift = (current, amplitude, digits, min, max) => {
+  const next = current + randomDelta(amplitude)
+  return Number(Math.min(max, Math.max(min, next)).toFixed(digits))
+}
+
+/** 时间轴标签右移：把 "14:00" 推进为 "15:00" */
+const nextHour = (label) => {
+  const hour = Number(label.slice(0, 2))
+  return `${String((hour + 1) % 24).padStart(2, '0')}:00`
+}
+
+/** 按 label 查找顶部指标项 */
+const findKpi = (label) => kpiList.value.find((item) => item.label === label)
+
+/**
+ * 每 3 秒执行一次的数据刷新：
+ * 1. 顶部温度 / 湿度上下浮动 0.5；
+ * 2. 折线图数据删除首元素并追加最新值，实现向右滑动；
+ * 3. 时间轴同步右移，保持横轴与数据对应；
+ * 4. setOption 只更新变化部分，保留 tooltip / legend 等原有配置。
+ */
+const handleRealtimeTick = () => {
+  // ---- 1. 顶部核心数值浮动 ----
+  const tempKpi = findKpi('今日均温')
+  if (tempKpi) {
+    tempKpi.value = drift(Number(tempKpi.value), 0.5, 1, 15, 40).toFixed(1)
+  }
+
+  const humidKpi = findKpi('土壤湿度')
+  if (humidKpi) {
+    humidKpi.value = drift(Number(humidKpi.value), 0.5, 1, 40, 90).toFixed(1)
+  }
+
+  // ---- 2 & 3. 图表数据右移一格 ----
+  temperatureData.shift()
+  temperatureData.push(drift(temperatureData.at(-1), 0.5, 1, 15, 40))
+
+  humidityData.shift()
+  humidityData.push(drift(humidityData.at(-1), 0.5, 1, 40, 90))
+
+  hours.shift()
+  hours.push(nextHour(hours.at(-1)))
+
+  // ---- 4. 仅刷新数据 ----
+  trendChart?.setOption({
+    xAxis: { data: hours },
+    series: [
+      { name: '温度', data: [...temperatureData] },
+      { name: '湿度', data: [...humidityData] }
+    ]
+  })
+}
+
 onMounted(() => {
   initCharts()
   window.addEventListener('resize', handleResize)
+
+  // 每 3 秒推送一次模拟数据
+  refreshTimer = setInterval(handleRealtimeTick, 3000)
 })
 
 onUnmounted(() => {
   window.removeEventListener('resize', handleResize)
+
+  // 清除定时器，防止内存泄漏与组件销毁后继续执行
+  clearInterval(refreshTimer)
+  refreshTimer = null
+
   trendChart?.dispose()
   donutChart?.dispose()
   trendChart = null
