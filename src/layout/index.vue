@@ -14,7 +14,7 @@
  *
  * 说明：已彻底移除左侧 <el-aside> 菜单，导航改为顶栏水平菜单。
  */
-import { computed, ref } from 'vue'
+import { computed, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
 import {
@@ -141,6 +141,103 @@ const handleLogout = async () => {
     // 用户取消，什么都不做
   }
 }
+
+/* ========== 4. 导航横向滚动：鼠标拖拽 + 松手惯性 ========== */
+/** 中间可滚动菜单容器的模板引用 */
+const navRef = ref(null)
+
+/** 是否正处于鼠标拖拽滚动中 */
+let isDragging = false
+/** 指针按下时的坐标与容器当时的滚动位置，两者相减即本次拖拽位移 */
+let dragOriginX = 0
+let dragOriginScroll = 0
+/** 本次按下是否发生过有效拖拽（位移超阈值），用于抑制拖拽结束后的误点击 */
+let hasDragged = false
+/** 惯性动画帧 id，以及最近一次速度采样（px/ms） */
+let inertiaFrame = 0
+let lastPointerX = 0
+let lastPointerTime = 0
+let velocity = 0
+
+/** 指针按下：只响应鼠标左键；触摸端交给浏览器原生惯性滚动，无需干预 */
+const handleNavPointerDown = (event) => {
+  if (event.pointerType !== 'mouse' || event.button !== 0) return
+
+  isDragging = true
+  hasDragged = false
+  dragOriginX = event.clientX
+  dragOriginScroll = navRef.value.scrollLeft
+  lastPointerX = event.clientX
+  lastPointerTime = performance.now()
+  velocity = 0
+  cancelAnimationFrame(inertiaFrame)
+
+  // 监听挂在 window 上：指针移出导航区域仍可继续拖拽，并能在任意位置松手收尾
+  window.addEventListener('pointermove', handleDragMove)
+  window.addEventListener('pointerup', handleDragEnd)
+  window.addEventListener('pointercancel', handleDragEnd)
+}
+
+/** 指针移动：按位移同步滚动位置，并采样瞬时速度供惯性使用 */
+const handleDragMove = (event) => {
+  if (!isDragging) return
+
+  const deltaX = event.clientX - dragOriginX
+  // 超过 4px 视为拖拽（而非普通点击），随后的 click 会被抑制
+  if (Math.abs(deltaX) > 4) hasDragged = true
+  navRef.value.scrollLeft = dragOriginScroll - deltaX
+
+  const now = performance.now()
+  const elapsed = now - lastPointerTime
+  if (elapsed > 0) velocity = (event.clientX - lastPointerX) / elapsed
+  lastPointerX = event.clientX
+  lastPointerTime = now
+}
+
+/** 指针抬起：按最后速度做指数衰减滚动，形成松手后的惯性滑动效果 */
+const handleDragEnd = () => {
+  if (!isDragging) return
+  isDragging = false
+  window.removeEventListener('pointermove', handleDragMove)
+  window.removeEventListener('pointerup', handleDragEnd)
+  window.removeEventListener('pointercancel', handleDragEnd)
+
+  // 按下后停顿较久才松手，视为「按住不动」，不触发惯性
+  const idleTime = performance.now() - lastPointerTime
+  let speed = idleTime > 100 ? 0 : velocity
+  if (Math.abs(speed) < 0.05) return // 速度过小不启动惯性，避免松手后莫名滑动
+
+  let last = performance.now()
+  const step = (now) => {
+    const elapsed = now - last
+    last = now
+    // 向手指运动的反方向补偿滚动：向右拖（速度为正）时减小 scrollLeft
+    navRef.value.scrollLeft -= speed * elapsed
+    // 按实际经过时间折算衰减，保证 60Hz / 144Hz 屏幕手感一致
+    speed *= Math.pow(0.94, elapsed / 16.7)
+    if (Math.abs(speed) > 0.02) {
+      inertiaFrame = requestAnimationFrame(step)
+    }
+  }
+  inertiaFrame = requestAnimationFrame(step)
+}
+
+/** 捕获阶段拦截拖拽结束后的 click，避免拖拽误触发菜单跳转 */
+const handleNavClickCapture = (event) => {
+  if (!hasDragged) return
+  event.stopPropagation()
+  event.preventDefault()
+  hasDragged = false
+}
+
+onUnmounted(() => {
+  // 组件卸载时清理全局监听与动画帧，防止内存泄漏
+  isDragging = false
+  window.removeEventListener('pointermove', handleDragMove)
+  window.removeEventListener('pointerup', handleDragEnd)
+  window.removeEventListener('pointercancel', handleDragEnd)
+  cancelAnimationFrame(inertiaFrame)
+})
 </script>
 
 <template>
@@ -155,8 +252,13 @@ const handleLogout = async () => {
         <span class="brand-name">智慧农业平台</span>
       </div>
 
-      <!-- 中间：水平菜单导航 -->
-      <nav class="nav-menu">
+      <!-- 中间：水平菜单导航（可横向滚动：鼠标拖拽 / 手指滑动 + 惯性） -->
+      <nav
+        ref="navRef"
+        class="nav-menu"
+        @pointerdown="handleNavPointerDown"
+        @click.capture="handleNavClickCapture"
+      >
         <el-menu
           mode="horizontal"
           :default-active="activeMenu"
@@ -282,17 +384,42 @@ const handleLogout = async () => {
     }
   }
 
-  /* 中间菜单容器：绝对定位到灵动岛水平与垂直中点，不受两侧宽度差异影响 */
+  /* 中间菜单容器：占满品牌区与操作区之间的剩余空间。
+     已移除原有的绝对定位（固定位置）限制，改为可横向滚动的容器：
+     PC 端鼠标按住拖拽、移动端手指滑动、触控板横扫均可滚动，
+     空间不足时全部菜单项可通过滑动完整查看，不会被截断或隐藏。 */
   .nav-menu {
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    transform: translate(-50%, -50%);
+    flex: 1;
+    min-width: 0; /* 允许收缩：空间不足时触发横向滚动，而不是把两侧品牌/操作区挤开 */
 
     display: flex;
     align-items: center;
-    justify-content: center;
-    white-space: nowrap;
+    white-space: nowrap; /* 菜单文字不换行，保持单行胶囊形态 */
+
+    overflow-x: auto;
+    overflow-y: hidden;
+    /* 隐藏横向滚动条，保持胶囊导航的极简视觉（拖拽 / 滑动 / 触控板横扫不受影响） */
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+
+    cursor: grab;
+    user-select: none; /* 拖拽滚动时不要选中菜单文字 */
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
+
+    /* 菜单整体：放得下时水平居中；放不下时靠左起始，可向右滑动查看剩余项 */
+    .el-menu--horizontal {
+      flex: none;
+      margin: 0 auto;
+    }
+
+    /* 菜单项/下拉标题恢复可点击光标（容器整体是抓手光标，提示可拖拽） */
+    .el-menu-item,
+    .el-sub-menu__title {
+      cursor: pointer;
+    }
   }
 
   /* 右侧操作区 */
