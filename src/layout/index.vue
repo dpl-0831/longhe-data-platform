@@ -24,6 +24,7 @@ import {
   UserFilled     // 默认头像图标
 } from '@element-plus/icons-vue'
 import { useUserStore } from '@/store/user'
+import { getMenus } from '@/utils/permission'
 
 const route = useRoute()
 const router = useRouter()
@@ -31,84 +32,13 @@ const userStore = useUserStore()
 
 /* ========== 1. 顶部菜单 ========== */
 /**
- * 菜单数据（暂时写死，后续可改为根据后端权限动态生成）
- * path 即路由路径，与 el-menu 的 index 一一对应
+ * 菜单按角色动态生成（RBAC 导航隔离）：
+ * - 超级管理员：全量菜单（含工作台、图层配置、告警规则、系统管理）；
+ * - 园区主管：无系统管理、无跨园区工作台；
+ * - 普通农户：仅农户首页 + 执行层农事 + 我的告警。
+ * 菜单与路由访问矩阵同源于 utils/permission.js，保证「看得见的菜单一定进得去，进得去的页面一定看得见菜单」。
  */
-const menus = [
-  { path: '/dashboard', title: '工作台' },
-  { path: '/device', title: '设备管理' },
-  { path: '/analysis/trend', title: '环境分析' },
-  { path: '/monitor', title: '视频监控' },
-  {
-    // GIS：园区地图 + 远端分支带来的图层配置
-    path: '/gis',
-    title: 'GIS地图',
-    children: [
-      { path: '/gis', title: '园区地图' },
-      { path: '/gis/layers', title: '图层配置' }
-    ]
-  },
-  {
-    // 告警中心：总览 + 远端分支带来的规则 / 列表 / 处理
-    path: '/alert',
-    title: '告警中心',
-    children: [
-      { path: '/alert', title: '告警总览' },
-      { path: '/alerts/rules', title: '告警规则' },
-      { path: '/alerts/list', title: '告警列表' },
-      { path: '/alerts/detail', title: '告警处理' }
-    ]
-  },
-  {
-    // 生产农事（远端分支合入）
-    path: '/farm',
-    title: '生产农事',
-    children: [
-      { path: '/farm/parcels', title: '地块大棚' },
-      { path: '/farm/plans', title: '农事计划' },
-      { path: '/farm/tasks', title: '工单派发' },
-      { path: '/farm/ledger', title: '农事台账' },
-      { path: '/farm/staff', title: '人员管理' }
-    ]
-  },
-  {
-    // 农资管理（远端分支合入）
-    path: '/inventory',
-    title: '农资管理',
-    children: [
-      { path: '/inventory/list', title: '农资库存' },
-      { path: '/inventory/record', title: '出入库登记' },
-      { path: '/inventory/pesticide', title: '农药台账' }
-    ]
-  },
-  {
-    // 质量溯源（远端分支合入）
-    path: '/trace',
-    title: '质量溯源',
-    children: [
-      { path: '/trace/batches', title: '采收批次' },
-      { path: '/trace/qrcode', title: '溯源码生成' },
-      { path: '/trace/config', title: '溯源配置' },
-      { path: '/trace/lab', title: '农残检测' }
-    ]
-  },
-  {
-    // 数据导出（远端分支合入）
-    path: '/iot/export',
-    title: '数据导出'
-  },
-  {
-    // 一级分组：index 同样使用路径，与 el-menu-item 的约定保持一致
-    path: '/system',
-    title: '系统管理',
-    children: [
-      { path: '/system/user', title: '用户管理' },
-      { path: '/system/role', title: '角色管理' },
-      { path: '/system/log', title: '操作日志' },
-      { path: '/system/dict', title: '字典管理' }
-    ]
-  }
-]
+const menus = computed(() => getMenus(userStore.role))
 
 /** 当前激活的菜单：直接取当前路由路径 */
 const activeMenu = computed(() => route.path)
@@ -294,6 +224,11 @@ onUnmounted(() => {
           placeholder="搜索设备 / 任务"
           :prefix-icon="Search"
         />
+
+        <!-- 当前角色徽标：标明登录身份（超管/主管/农户） -->
+        <el-tag class="role-tag" size="small" effect="plain" type="success">
+          {{ userStore.roleName }}
+        </el-tag>
 
         <!-- 头像：点击进入个人中心 -->
         <el-avatar

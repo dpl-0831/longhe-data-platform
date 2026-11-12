@@ -201,7 +201,8 @@ const openProcess = (row) => {
   dialogMode.value = 'process'
   currentAlarm.value = row
   processForm.opinion = ''
-  processForm.result = ''
+  // 默认选中最高频结果，减少漏选导致的校验失败
+  processForm.result = '已解决'
   processVisible.value = true
   processFormRef.value?.clearValidate()
 }

@@ -8,7 +8,8 @@
  *
  * 交互：
  * 1. 使用 Element Plus 表单规则做非空校验；
- * 2. 点击登录后模拟 1 秒 Loading，写入登录态并跳转 /dashboard。
+ * 2. 点击登录后模拟登录延迟，校验三角色演示账号并写入角色登录态；
+ * 3. 成功后按角色跳转各自专属首页（超管→工作台 / 主管→主管首页 / 农户→农户首页）。
  */
 import { reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
@@ -23,6 +24,8 @@ const userStore = useUserStore()
 const formRef = ref(null)
 /** 登录按钮 Loading 状态 */
 const loading = ref(false)
+/** 登录失败原因（页面内持久提示，避免 toast 消失后无反馈） */
+const loginError = ref('')
 
 /** 表单数据 */
 const form = reactive({
@@ -38,25 +41,50 @@ const rules = {
 }
 
 /**
+ * 三角色演示账号（RBAC 权限测试用）：
+ * 点击卡片自动填充账号密码，登录后分别进入各自的专属首页与菜单体系。
+ */
+const demoAccounts = [
+  { role: '超级管理员', username: 'admin', password: 'admin123', scope: '全部园区 · 全量权限' },
+  { role: '园区主管', username: 'zy', password: 'manager123', scope: '示范一号园区 · 无系统管理' },
+  { role: '普通农户', username: 'zhangsan', password: 'farmer123', scope: '仅本人地块 · 执行层' }
+]
+
+/** 填充演示账号（不自动登录，仍需点击登录按钮） */
+const fillAccount = (acc) => {
+  form.username = acc.username
+  form.password = acc.password
+}
+
+/**
  * 登录处理
  * 1. 校验表单；
- * 2. 调用用户仓库的 login（内部模拟 1 秒网络延迟）；
- * 3. 成功后跳转到工作台。
+ * 2. 调用用户仓库的 login（校验账号密码并写入角色）；
+ * 3. 成功后按角色跳转对应专属首页（超管→工作台，主管→主管首页，农户→农户首页）。
  */
 const handleLogin = async () => {
   if (!formRef.value) return
 
+  // 每次提交先清空上一次的错误提示
+  loginError.value = ''
+
   // validate 校验失败会 reject，这里统一转为布尔值
   const valid = await formRef.value.validate().catch(() => false)
-  if (!valid) return
+  if (!valid) {
+    loginError.value = '请完整填写用户名与密码'
+    return
+  }
 
   loading.value = true
   try {
     await userStore.login(form.username, form.password)
-    ElMessage.success('登录成功')
-    router.push('/dashboard')
+    ElMessage.success('登录成功，欢迎回来')
+    // 按角色落地到差异化首页
+    router.push(userStore.homePath)
   } catch (error) {
-    ElMessage.error(error.message || '登录失败，请稍后重试')
+    // toast + 页面内提示双通道，保证失败原因一定可见
+    loginError.value = error.message || '登录失败，请稍后重试'
+    ElMessage.error(loginError.value)
   } finally {
     loading.value = false
   }
@@ -170,8 +198,18 @@ const handleLogin = async () => {
           <!-- 记住密码 / 忘记密码 -->
           <div class="options-row">
             <el-checkbox v-model="form.remember">记住密码</el-checkbox>
-            <el-button link class="forget-link">忘记密码？</el-button>
+            <el-button link class="forget-link" @click="ElMessage.info('请联系系统管理员重置密码')">忘记密码？</el-button>
           </div>
+
+          <!-- 登录失败提示：页面内持久展示，不依赖 toast 消失时机 -->
+          <el-alert
+            v-if="loginError"
+            class="login-error"
+            :title="loginError"
+            type="error"
+            :closable="false"
+            show-icon
+          />
 
           <el-button
             class="login-btn"
@@ -181,6 +219,21 @@ const handleLogin = async () => {
             登 录
           </el-button>
         </el-form>
+
+        <!-- 三角色演示账号：点击卡片自动填充，用于验证各角色的差异化首页与菜单 -->
+        <div class="demo-accounts">
+          <p class="demo-title">角色演示账号 · 点击填充</p>
+          <div
+            v-for="acc in demoAccounts"
+            :key="acc.username"
+            class="demo-item"
+            @click="fillAccount(acc)"
+          >
+            <span class="demo-role">{{ acc.role }}</span>
+            <span class="demo-scope">{{ acc.scope }}</span>
+            <span class="demo-cred">{{ acc.username }} / {{ acc.password }}</span>
+          </div>
+        </div>
       </div>
     </section>
   </div>
@@ -312,6 +365,10 @@ const handleLogin = async () => {
   }
 
   /* 记住密码 / 忘记密码 */
+  .login-error {
+    margin-bottom: 12px;
+  }
+
   .options-row {
     display: flex;
     align-items: center;
@@ -356,6 +413,63 @@ const handleLogin = async () => {
 
     &:active {
       transform: translateY(1px);
+    }
+  }
+}
+
+/* ========== 三角色演示账号区 ========== */
+.demo-accounts {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px dashed #e5e7eb;
+
+  .demo-title {
+    margin: 0 0 10px;
+    font-size: 12px;
+    color: #9ca3af;
+    text-align: center;
+    letter-spacing: 1px;
+  }
+
+  .demo-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 10px;
+    margin-bottom: 6px;
+    border: 1px solid #f0f0f2;
+    border-radius: 8px;
+    background: #fafafa;
+    cursor: pointer;
+    transition: border-color 0.2s, background-color 0.2s;
+
+    &:hover {
+      border-color: #a7f3d0;
+      background: #f0fdf4;
+    }
+
+    .demo-role {
+      flex-shrink: 0;
+      font-size: 12px;
+      font-weight: 600;
+      color: #10b981;
+    }
+
+    .demo-scope {
+      flex: 1;
+      min-width: 0;
+      font-size: 12px;
+      color: #6b7280;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .demo-cred {
+      flex-shrink: 0;
+      font-size: 12px;
+      color: #9ca3af;
+      font-family: Consolas, monospace;
     }
   }
 }

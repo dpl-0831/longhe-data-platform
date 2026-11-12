@@ -21,14 +21,18 @@
         <el-card shadow="never">
           <template #header>
             <div class="card-header">
-              <span>农户/工人档案</span>
-              <el-button type="primary" @click="staffVisible = true">+ 新增人员</el-button>
+              <span>
+                农户/工人档案
+                <span class="scope-hint">{{ scopeText }}</span>
+              </span>
+              <el-button type="primary" v-perm="'staff:create'" @click="staffVisible = true">+ 新增人员</el-button>
             </div>
           </template>
-          <el-table :data="staffList" border stripe>
+          <el-table :data="scopedList" border stripe>
             <el-table-column prop="no" label="工号" width="100" />
             <el-table-column prop="name" label="姓名" width="90" />
             <el-table-column prop="post" label="岗位" width="100" />
+            <el-table-column prop="park" label="所属园区" width="130" />
             <el-table-column prop="phone" label="联系电话" width="130" />
             <el-table-column prop="hours" label="本月工时(h)" width="110" />
             <el-table-column label="状态" width="80">
@@ -38,7 +42,7 @@
             </el-table-column>
             <el-table-column label="操作" width="90" fixed="right">
               <template #default="{ row }">
-                <el-button link type="primary" @click="staffVisible = true">编辑</el-button>
+                <el-button link type="primary" v-perm="'staff:edit'" @click="staffVisible = true">编辑</el-button>
               </template>
             </el-table-column>
           </el-table>
@@ -79,31 +83,52 @@
 </template>
 
 <script setup>
-import { ref, reactive } from 'vue'
+import { ref, reactive, computed } from 'vue'
+import { useUserStore } from '@/store/user'
+import { getScopeParks } from '@/utils/permission'
 
-const stats = [
-  { label: '在职人员', value: 32 },
-  { label: '本月总工时', value: '1562h' },
-  { label: '平均工时', value: '48.8h' },
-  { label: '本周在岗', value: 28 }
-]
+/* ========== 数据范围隔离：主管仅见管辖园区人员，超管见全部 ========== */
+const userStore = useUserStore()
+const scopeParks = getScopeParks(userStore.role) // null=全部园区
+
+const scopeText = computed(() =>
+  scopeParks ? `数据范围：${scopeParks.join('、')}` : '数据范围：全部园区'
+)
 
 const staffList = ref([
-  { no: 'YG-001', name: '张农户', post: '农户', phone: '138****1234', hours: 52, status: '在职' },
-  { no: 'YG-002', name: '李农户', post: '农户', phone: '139****5678', hours: 48, status: '在职' },
-  { no: 'YG-003', name: '王工人', post: '工人', phone: '137****9012', hours: 45, status: '在职' },
-  { no: 'YG-004', name: '赵工人', post: '工人', phone: '136****3456', hours: 40, status: '在职' },
-  { no: 'YG-005', name: '孙技术员', post: '技术员', phone: '135****7890', hours: 38, status: '在职' },
-  { no: 'YG-006', name: '周农户', post: '农户', phone: '134****1111', hours: 0, status: '离职' }
+  { no: 'YG-001', name: '张农户', post: '农户', park: '示范一号园区', phone: '138****1234', hours: 52, status: '在职' },
+  { no: 'YG-002', name: '李农户', post: '农户', park: '示范一号园区', phone: '139****5678', hours: 48, status: '在职' },
+  { no: 'YG-003', name: '王工人', post: '工人', park: '示范一号园区', phone: '137****9012', hours: 45, status: '在职' },
+  { no: 'YG-004', name: '赵工人', post: '工人', park: '二号示范园', phone: '136****3456', hours: 40, status: '在职' },
+  { no: 'YG-005', name: '孙技术员', post: '技术员', park: '二号示范园', phone: '135****7890', hours: 38, status: '在职' },
+  { no: 'YG-006', name: '周农户', post: '农户', park: '示范一号园区', phone: '134****1111', hours: 0, status: '离职' }
 ])
 
-const rank = [
-  { name: '张农户', hours: 52, pct: 100 },
-  { name: '李农户', hours: 48, pct: 92 },
-  { name: '王工人', hours: 45, pct: 87 },
-  { name: '赵工人', hours: 40, pct: 77 },
-  { name: '孙技术员', hours: 38, pct: 73 }
-]
+/** 按角色管辖范围过滤后的人员（数据隔离） */
+const scopedList = computed(() =>
+  scopeParks ? staffList.value.filter(s => scopeParks.includes(s.park)) : staffList.value
+)
+
+/** 统计与排行均基于管辖范围数据计算 */
+const stats = computed(() => {
+  const onDuty = scopedList.value.filter(s => s.status === '在职')
+  const total = onDuty.reduce((sum, s) => sum + s.hours, 0)
+  return [
+    { label: '在职人员', value: onDuty.length },
+    { label: '本月总工时', value: `${total}h` },
+    { label: '平均工时', value: onDuty.length ? `${(total / onDuty.length).toFixed(1)}h` : '0h' },
+    { label: '覆盖园区', value: scopeParks ? scopeParks.length : 2 }
+  ]
+})
+
+const rank = computed(() => {
+  const max = Math.max(...scopedList.value.map(s => s.hours), 1)
+  return [...scopedList.value]
+    .filter(s => s.status === '在职')
+    .sort((a, b) => b.hours - a.hours)
+    .slice(0, 5)
+    .map(s => ({ name: s.name, hours: s.hours, pct: Math.round((s.hours / max) * 100) }))
+})
 
 const staffVisible = ref(false)
 const staffForm = reactive({ name: '', post: '', phone: '' })
@@ -112,9 +137,10 @@ const staffForm = reactive({ name: '', post: '', phone: '' })
 <style scoped>
 .stat-row { margin-bottom: 16px; }
 .stat { text-align: center; padding: 6px 0; }
-.stat-num { font-size: 24px; font-weight: 700; color: #409eff; }
+.stat-num { font-size: 24px; font-weight: 700; color: #10B981; }
 .stat-label { color: #909399; margin-top: 4px; font-size: 13px; }
 .card-header { display: flex; justify-content: space-between; align-items: center; }
+.scope-hint { margin-left: 10px; font-size: 12px; color: #9ca3af; font-weight: 400; }
 .rank-item { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
 .rank-no { width: 20px; height: 20px; line-height: 20px; text-align: center; background: #f4f4f5; border-radius: 50%; font-size: 12px; }
 .rank-no.top { background: #f56c6c; color: #fff; }

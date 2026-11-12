@@ -79,7 +79,7 @@ const handleSearch = () => {}
 <style scoped>
 .search-card { margin-bottom: 16px; }
 .card-header { display: flex; justify-content: space-between; align-items: center; }
-.ledger-item { border-left: 2px solid #409eff; }
+.ledger-item { border-left: 2px solid #10B981; }
 .ledger-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
 .ledger-head .parcel { font-weight: 600; }
 .ledger-body { color: #303133; margin-bottom: 8px; }

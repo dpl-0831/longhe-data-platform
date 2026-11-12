@@ -61,7 +61,7 @@ const layers = ref([
 .card-header { display: flex; justify-content: space-between; align-items: center; }
 .map-card { margin-bottom: 16px; }
 .map-canvas { position: relative; height: 420px; background: linear-gradient(#eaf4ec, #d6ead9); border-radius: 8px; overflow: hidden; }
-.map-dot { position: absolute; padding: 4px 8px; background: #409eff; color: #fff; font-size: 12px; border-radius: 12px; transform: translate(-50%, -50%); }
+.map-dot { position: absolute; padding: 4px 8px; background: #10B981; color: #fff; font-size: 12px; border-radius: 12px; transform: translate(-50%, -50%); }
 .device-dot { position: absolute; width: 10px; height: 10px; border-radius: 50%; transform: translate(-50%, -50%); }
 .device-dot.on { background: #67c23a; box-shadow: 0 0 6px #67c23a; }
 .device-dot.off { background: #f56c6c; }

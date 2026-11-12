@@ -123,5 +123,5 @@ const handleReset = () => { query.type = ''; query.parcel = ''; query.status = '
 .card-header { display: flex; justify-content: space-between; align-items: center; }
 .pager { margin-top: 16px; display: flex; justify-content: flex-end; }
 .cal-cell { min-height: 60px; }
-.cal-tag { background: #ecf5ff; color: #409eff; font-size: 11px; border-radius: 3px; padding: 1px 4px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cal-tag { background: #E7F8F2; color: #10B981; font-size: 11px; border-radius: 3px; padding: 1px 4px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 </style>

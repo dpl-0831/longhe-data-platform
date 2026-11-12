@@ -21,7 +21,9 @@
  * 路由守卫：除 /login 与 /h5/trace 外的所有页面都需要登录（token 存在）才能访问。
  */
 import { createRouter, createWebHistory } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import { useUserStore } from '@/store/user'
+import { canAccess } from '@/utils/permission'
 
 const routes = [
   {
@@ -45,7 +47,16 @@ const routes = [
   {
     path: '/',
     component: () => import('@/layout/index.vue'), // 主框架布局
-    redirect: '/dashboard', // 访问根路径时重定向到工作台
+    // 根路径按角色重定向：超管进全局工作台，其余进各自角色首页（避免守卫误报越权）
+    redirect: () => {
+      try {
+        const userStore = useUserStore()
+        if (userStore.role) return userStore.homePath
+      } catch {
+        // Pinia 尚未就绪时兜底进登录后默认页
+      }
+      return '/dashboard'
+    },
     children: [
       {
         path: 'dashboard',
@@ -53,6 +64,23 @@ const routes = [
         component: () => import('@/views/dashboard/index.vue'),
         meta: {
           title: '工作台'
+        }
+      },
+      /* ---------- 角色专属首页（与 /dashboard 完全差异化） ---------- */
+      {
+        path: 'home/manager',
+        name: 'ManagerHome',
+        component: () => import('@/views/home/ManagerHome.vue'),
+        meta: {
+          title: '园区主管首页'
+        }
+      },
+      {
+        path: 'home/farmer',
+        name: 'FarmerHome',
+        component: () => import('@/views/home/FarmerHome.vue'),
+        meta: {
+          title: '农户首页'
         }
       },
       {
@@ -317,10 +345,10 @@ const routes = [
       }
     ]
   },
-  // 404 兜底：匹配不到任何路由时跳转到工作台
+  // 404 兜底：匹配不到任何路由 → 回根路径，由角色重定向落到对应首页
   {
     path: '/:pathMatch(.*)*',
-    redirect: '/dashboard'
+    redirect: '/'
   }
 ]
 
@@ -331,11 +359,14 @@ const router = createRouter({
 })
 
 /**
- * 全局前置守卫
+ * 全局前置守卫（双重校验之第一重：路由层）
  * 判断逻辑：
  * 1. 白名单页面（/login、/h5/trace）直接放行；
  * 2. 没有 token 且不在白名单 → 强制跳转登录页（并记录来源地址）；
- * 3. 已有 token 却访问 /login → 直接进入工作台，避免重复登录。
+ * 3. 登录态存在但角色信息缺失 → 清除登录态并重新登录；
+ * 4. 已有 token 却访问 /login → 按角色返回其专属首页，避免重复登录；
+ * 5. 【越权拦截】按 canAccess(角色, 路径) 校验，
+ *    直接输入 URL 访问非授权页面（如农户访问 /system/user）→ 弹回角色首页。
  */
 const WHITE_LIST = ['/login', '/h5/trace']
 
@@ -349,9 +380,9 @@ router.beforeEach((to) => {
 
   // 白名单页面免登录
   if (WHITE_LIST.includes(to.path)) {
-    // 已登录访问登录页 → 直接放行到工作台
-    if (userStore.token && to.path === '/login') {
-      return { path: '/dashboard' }
+    // 已登录访问登录页 → 按角色回各自专属首页
+    if (userStore.token && userStore.role && to.path === '/login') {
+      return { path: userStore.homePath }
     }
     return true
   }
@@ -361,7 +392,19 @@ router.beforeEach((to) => {
     return { path: '/login', query: { redirect: to.fullPath } }
   }
 
-  // 其余情况放行
+  // 登录态存在但角色信息缺失（旧数据/被篡改）→ 清除并重新登录
+  if (!userStore.role) {
+    userStore.resetAuth()
+    ElMessage.warning('登录信息已失效，请重新登录')
+    return { path: '/login', query: { redirect: to.fullPath } }
+  }
+
+  // 【越权校验】角色路由矩阵：访问非当前角色授权的页面 → 弹回角色专属首页
+  if (!canAccess(userStore.role, to.path)) {
+    ElMessage.warning(`当前角色「${userStore.roleName}」无权访问该页面，已返回角色首页`)
+    return { path: userStore.homePath }
+  }
+
   return true
 })
 

@@ -45,7 +45,6 @@
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" @click="handleSearch">查询</el-button>
           <el-button @click="handleReset">重置</el-button>
         </el-form-item>
       </el-form>
@@ -75,7 +74,7 @@
         <el-table-column label="操作" width="160" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="router.push({ path: '/farm/parcels/edit', query: { id: row.id } })">编辑</el-button>
-            <el-button link type="primary" @click="router.push('/gis/map')">GIS</el-button>
+            <el-button link type="primary" @click="router.push('/gis')">GIS</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -119,7 +118,6 @@ const filteredList = computed(() => {
   })
 })
 
-const handleSearch = () => {}
 const handleReset = () => {
   query.keyword = ''
   query.crop = ''
@@ -129,7 +127,7 @@ const handleReset = () => {
 <style scoped>
 .stat-row { margin-bottom: 16px; }
 .stat { text-align: center; padding: 8px 0; }
-.stat-num { font-size: 28px; font-weight: 700; color: #409eff; }
+.stat-num { font-size: 28px; font-weight: 700; color: #10B981; }
 .stat-label { color: #909399; margin-top: 6px; font-size: 13px; }
 .search-card { margin-bottom: 16px; }
 .card-header { display: flex; justify-content: space-between; align-items: center; }

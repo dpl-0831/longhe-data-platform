@@ -317,7 +317,7 @@ const nextHour = (label) => {
 const findKpi = (label) => kpiList.value.find((item) => item.label === label)
 
 /**
- * 每 3 秒执行一次的数据刷新：
+ * 每小时执行一次的数据刷新：
  * 1. 顶部温度 / 湿度上下浮动 0.5；
  * 2. 折线图数据删除首元素并追加最新值，实现向右滑动；
  * 3. 时间轴同步右移，保持横轴与数据对应；
@@ -359,8 +359,8 @@ onMounted(() => {
   initCharts()
   window.addEventListener('resize', handleResize)
 
-  // 每 3 秒推送一次模拟数据
-  refreshTimer = setInterval(handleRealtimeTick, 3000)
+  // 每小时推送一次模拟数据
+  refreshTimer = setInterval(handleRealtimeTick, 3600000)
 })
 
 onUnmounted(() => {

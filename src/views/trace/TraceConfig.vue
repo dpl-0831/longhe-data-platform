@@ -83,5 +83,5 @@ const save = () => {
 .item-list { display: flex; flex-direction: column; gap: 10px; }
 .item-list :deep(.el-checkbox) { margin-right: 0; width: 100%; }
 .tips { color: #909399; font-size: 13px; line-height: 1.7; margin-bottom: 16px; }
-.tips a { color: #409eff; }
+.tips a { color: #10B981; }
 </style>

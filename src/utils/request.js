@@ -28,6 +28,8 @@ service.interceptors.request.use(
 
     if (userStore.token) {
       config.headers.Authorization = `Bearer ${userStore.token}`
+      // 【双重校验之第二重：接口层】携带角色标识，后端据此二次鉴权（RBAC）
+      config.headers['X-Role'] = userStore.role
     }
     return config
   },
@@ -50,6 +52,12 @@ service.interceptors.response.use(
         path: '/login',
         query: { redirect: router.currentRoute.value.fullPath }
       })
+    } else if (status === 403) {
+      // 403：角色越权 → 保留登录态，弹回当前角色专属首页
+      const userStore = useUserStore()
+      const message = error.response?.data?.message || '当前角色无权执行该操作'
+      ElMessage.error(message)
+      router.replace(userStore.homePath)
     } else {
       // 其他错误：优先取后端 message，其次取 axios 错误信息
       const message =
