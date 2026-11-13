@@ -387,8 +387,9 @@ router.beforeEach((to) => {
     return true
   }
 
+  // 会话三重校验（签名/过期/角色白名单）：被篡改、已过期或伪造的本地存储一律视为未登录
   // 未登录访问受保护页面 → 拦截并跳转登录页
-  if (!userStore.token) {
+  if (!userStore.validateSession() || !userStore.token) {
     return { path: '/login', query: { redirect: to.fullPath } }
   }
 

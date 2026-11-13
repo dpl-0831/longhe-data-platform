@@ -28,8 +28,8 @@ service.interceptors.request.use(
 
     if (userStore.token) {
       config.headers.Authorization = `Bearer ${userStore.token}`
-      // 【双重校验之第二重：接口层】携带角色标识，后端据此二次鉴权（RBAC）
-      config.headers['X-Role'] = userStore.role
+      // 安全审计修复项 #4：角色由服务端会话解析，不再由客户端通过 X-Role 头上报，
+      // 避免本地篡改角色后被后端当作授权依据（RBAC 仅以令牌内的服务端身份为准）
     }
     return config
   },

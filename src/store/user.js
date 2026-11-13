@@ -2,12 +2,19 @@
  * 用户状态仓库（Pinia）
  *
  * 职责：
- * 1. 维护 token 与 userInfo（登录态），token 初始值从 localStorage 读取，实现登录态持久化；
+ * 1. 维护登录态（会话载荷含 token、用户信息与过期时间），持久化到 localStorage；
  * 2. 提供 login 方法（模拟登录接口）：校验三角色演示账号，写入角色 role 与管辖范围 scope；
  * 3. 提供 logout / resetAuth 方法清除登录态；
- * 4. 提供 role 计算属性，供路由守卫、菜单过滤与 v-perm 指令统一读取。
+ * 4. 提供 validateSession 供路由守卫做签名/过期/角色白名单三重校验，
+ *    防止通过控制台伪造 localStorage 直接绕过身份验证（安全审计修复项 #1/#2）；
+ * 5. 提供 verifyPassword 供修改密码时校验原密码（安全审计修复项 #7）。
  *
- * 三类角色账号（RBAC 演示）：
+ * 安全设计说明：
+ * - 会话载荷整体签名（防篡改）+ 8 小时过期（防永不过期）+ 角色白名单（防伪造越权角色）；
+ * - 签名仅能防“直接改数”式本地篡改，属前端体验层加固；
+ *   真正不可绕过的校验仍以后端签发/校验的令牌为准（后续接入真实接口时替换本模块）。
+ *
+ * 三类角色账号（RBAC 演示，仅开发环境注入，生产构建会被整体剔除，避免明文口令进构建产物）：
  *   admin     / admin123   → 超级管理员（全部园区）
  *   zy        / manager123 → 园区主管（管辖：示范一号园区）
  *   zhangsan  / farmer123  → 普通农户（所在：示范一号园区 · 一号温室大棚）
@@ -16,38 +23,104 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { ROLE_HOME, ROLE_LABEL } from '@/utils/permission'
 
-/** 模拟后端账号表：用户名 → 凭证与角色信息 */
-const MOCK_ACCOUNTS = {
-  admin: {
-    password: 'admin123',
-    role: 'super_admin',
-    nickname: '超级管理员·陈总',
-    parks: null, // null = 不限园区（全局）
-    plots: null
-  },
-  zy: {
-    password: 'manager123',
-    role: 'park_manager',
-    nickname: '园区主管·王管理',
-    parks: ['示范一号园区'], // 仅管辖园区
-    plots: null
-  },
-  zhangsan: {
-    password: 'farmer123',
-    role: 'farmer',
-    nickname: '农户·张大山',
-    parks: ['示范一号园区'],
-    plots: ['一号温室大棚', '二号露天菜地'] // 名下地块
+/** 模拟后端账号表：仅开发环境保留，生产构建中为常量空对象（安全审计修复项 #3） */
+const MOCK_ACCOUNTS = import.meta.env.DEV
+  ? {
+      admin: {
+        password: 'admin123',
+        role: 'super_admin',
+        nickname: '超级管理员·陈总',
+        parks: null, // null = 不限园区（全局）
+        plots: null
+      },
+      zy: {
+        password: 'manager123',
+        role: 'park_manager',
+        nickname: '园区主管·王管理',
+        parks: ['示范一号园区'], // 仅管辖园区
+        plots: null
+      },
+      zhangsan: {
+        password: 'farmer123',
+        role: 'farmer',
+        nickname: '农户·张大山',
+        parks: ['示范一号园区'],
+        plots: ['一号温室大棚', '二号露天菜地'] // 名下地块
+      }
+    }
+  : {}
+
+/** 会话有效期：8 小时，到期必须重新登录 */
+const SESSION_TTL = 8 * 60 * 60 * 1000
+
+/** 本地会话签名盐（提高本地直接改数的门槛，非服务端级密钥） */
+const SIGN_SALT = 'agrismart::session::v1'
+
+/** 角色白名单：载荷中的 role 必须是已知角色枚举，否则视为伪造会话 */
+const VALID_ROLES = new Set(Object.keys(ROLE_LABEL))
+
+/** localStorage 键名（登录态整体存 session，签名单独存 session_sig） */
+const SESSION_KEY = 'session'
+const SESSION_SIG_KEY = 'session_sig'
+/** 旧版明文存储键名，加载时一并清理，避免旧格式残留被利用 */
+const LEGACY_KEYS = ['token', 'userInfo']
+
+/** FNV-1a 哈希：对会话载荷生成防篡改指纹 */
+function fnv1a(str) {
+  let hash = 0x811c9dc5
+  for (let i = 0; i < str.length; i++) {
+    hash ^= str.charCodeAt(i)
+    hash = Math.imul(hash, 0x01000193) >>> 0
+  }
+  return hash.toString(16)
+}
+
+/** 生成会话签名：载荷序列化 + 盐 → 哈希 */
+function signSession(payload) {
+  return fnv1a(JSON.stringify(payload) + '|' + SIGN_SALT)
+}
+
+/**
+ * 从 localStorage 读取并校验会话，三重校验任一不通过均返回 null：
+ * 1. 签名一致（防篡改）；2. 未过期（防永不过期）；3. 角色在白名单内（防伪造越权角色）
+ */
+function loadSession() {
+  try {
+    const raw = localStorage.getItem(SESSION_KEY)
+    const sig = localStorage.getItem(SESSION_SIG_KEY)
+    if (!raw || !sig) return null
+    const payload = JSON.parse(raw)
+    if (!payload?.token || !payload?.role || !VALID_ROLES.has(payload.role)) return null
+    if (!payload.exp || Date.now() >= payload.exp) return null
+    if (signSession(payload) !== sig) return null
+    return payload
+  } catch {
+    // 载荷被写坏 / 非 JSON → 一律视为无效会话
+    return null
   }
 }
 
 export const useUserStore = defineStore('user', () => {
   // ========== state ==========
-  /** 登录令牌：初始值从 localStorage 读取，刷新页面后登录态不丢失 */
-  const token = ref(localStorage.getItem('token') || '')
+  /** 启动时校验持久化会话，签名/过期/角色任一无效则登录态为空 */
+  const initialSession = loadSession()
 
-  /** 当前用户信息（含 role 角色标识） */
-  const userInfo = ref(JSON.parse(localStorage.getItem('userInfo') || 'null'))
+  /** 登录令牌：仅来自通过三重校验的会话载荷 */
+  const token = ref(initialSession?.token || '')
+
+  /** 当前用户信息（含 role 角色标识），与令牌同源自同一载荷 */
+  const userInfo = ref(
+    initialSession
+      ? {
+          username: initialSession.username,
+          nickname: initialSession.nickname,
+          avatar: initialSession.avatar,
+          role: initialSession.role,
+          parks: initialSession.parks,
+          plots: initialSession.plots
+        }
+      : null
+  )
 
   // ========== getters ==========
   /** 是否已登录：以 token 是否存在为准 */
@@ -66,7 +139,7 @@ export const useUserStore = defineStore('user', () => {
   /**
    * 登录（模拟调用登录接口）
    * 1. 校验用户名与密码（不存在的账号或密码错误均抛出异常）；
-   * 2. 成功后写入 token 与含角色的 userInfo，并持久化到 localStorage。
+   * 2. 成功后生成带签名与过期时间的会话载荷，持久化到 localStorage。
    * @param {string} username 用户名
    * @param {string} password 密码
    * @returns {Promise<object>} 用户信息
@@ -84,8 +157,7 @@ export const useUserStore = defineStore('user', () => {
           return
         }
 
-        token.value = 'mock-token-' + Date.now()
-        userInfo.value = {
+        const profile = {
           username,
           nickname: account.nickname,
           avatar: '',
@@ -93,10 +165,19 @@ export const useUserStore = defineStore('user', () => {
           parks: account.parks,
           plots: account.plots
         }
+        // 会话载荷：令牌 + 用户信息 + 过期时间，整体参与签名
+        const payload = {
+          token: 'sess-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10),
+          ...profile,
+          exp: Date.now() + SESSION_TTL
+        }
 
-        // 持久化到 localStorage
-        localStorage.setItem('token', token.value)
-        localStorage.setItem('userInfo', JSON.stringify(userInfo.value))
+        // 持久化到 localStorage（签名与载荷分开存放）
+        localStorage.setItem(SESSION_KEY, JSON.stringify(payload))
+        localStorage.setItem(SESSION_SIG_KEY, signSession(payload))
+
+        token.value = payload.token
+        userInfo.value = profile
 
         resolve(userInfo.value)
       }, 600)
@@ -104,14 +185,55 @@ export const useUserStore = defineStore('user', () => {
   }
 
   /**
+   * 会话有效性校验（路由守卫每次导航调用）
+   * 重新读取并校验签名/过期/角色白名单：
+   * - 校验通过且令牌变化（例如重新登录）→ 同步内存态；
+   * - 校验失败（被篡改/已过期/旧格式残留）→ 清除登录态并返回 false。
+   * @returns {boolean} 会话是否有效
+   */
+  function validateSession() {
+    const payload = loadSession()
+    if (!payload) {
+      resetAuth()
+      return false
+    }
+    if (token.value !== payload.token) {
+      token.value = payload.token
+      userInfo.value = {
+        username: payload.username,
+        nickname: payload.nickname,
+        avatar: payload.avatar,
+        role: payload.role,
+        parks: payload.parks,
+        plots: payload.plots
+      }
+    }
+    return true
+  }
+
+  /**
+   * 校验原密码（修改密码前置校验）
+   * 生产环境演示账号表为空时，一律校验不通过（宁可拒绝也不放行）。
+   * @param {string} username 当前登录用户名
+   * @param {string} password 输入的原密码
+   * @returns {boolean} 原密码是否正确
+   */
+  function verifyPassword(username, password) {
+    const account = MOCK_ACCOUNTS[username]
+    return !!account && account.password === password
+  }
+
+  /**
    * 仅清除登录态（不刷新页面）
-   * 供 401 响应拦截器与守卫（角色缺失/失效场景）复用
+   * 供 401 响应拦截器与守卫（会话失效场景）复用
    */
   function resetAuth() {
     token.value = ''
     userInfo.value = null
-    localStorage.removeItem('token')
-    localStorage.removeItem('userInfo')
+    localStorage.removeItem(SESSION_KEY)
+    localStorage.removeItem(SESSION_SIG_KEY)
+    // 一并清理旧版明文存储，避免残留键被利用
+    LEGACY_KEYS.forEach((key) => localStorage.removeItem(key))
   }
 
   /** 退出登录：清除 token 并刷新页面 */
@@ -120,5 +242,17 @@ export const useUserStore = defineStore('user', () => {
     window.location.reload()
   }
 
-  return { token, userInfo, role, roleName, homePath, isLoggedIn, login, resetAuth, logout }
+  return {
+    token,
+    userInfo,
+    role,
+    roleName,
+    homePath,
+    isLoggedIn,
+    login,
+    validateSession,
+    verifyPassword,
+    resetAuth,
+    logout
+  }
 })

@@ -9,6 +9,9 @@
 import { reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { UserFilled } from '@element-plus/icons-vue'
+import { useUserStore } from '@/store/user'
+
+const userStore = useUserStore()
 
 /* ========== 1. 用户基础信息 ========== */
 /** Tabs 当前激活项：base 基本资料 / password 重置密码 */
@@ -88,6 +91,12 @@ const pwdRules = {
 const handleChangePwd = () => {
   pwdFormRef.value?.validate((valid) => {
     if (!valid) return
+
+    // 安全审计修复项 #7：提交前必须校验原密码，不匹配直接拒绝（真实接入后由服务端再次强校验）
+    if (!userStore.verifyPassword(userStore.userInfo?.username, pwdForm.oldPassword)) {
+      ElMessage.error('原密码错误，修改失败')
+      return
+    }
 
     setTimeout(() => {
       ElMessage.success('密码修改成功，请重新登录')
