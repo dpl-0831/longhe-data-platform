@@ -12,7 +12,7 @@
         </el-form-item>
         <el-form-item label="接单状态">
           <el-select v-model="query.status" placeholder="全部" clearable style="width: 140px">
-            <el-option v-for="s in statuses" :key="s" :label="s" :value="s" />
+            <el-option v-for="(label, val) in TASK_STATUS_TEXT" :key="val" :label="label" :value="val" />
           </el-select>
         </el-form-item>
         <el-form-item>
@@ -28,11 +28,11 @@
             农事工单
             <span class="scope-hint">{{ scopeText }}</span>
           </span>
-          <el-button type="primary" v-perm="'task:dispatch'" @click="dispatchVisible = true">+ 派发工单</el-button>
+          <el-button type="primary" v-perm="'task:dispatch'" @click="openDispatch">+ 派发工单</el-button>
         </div>
       </template>
-      <el-table :data="filteredList" border stripe>
-        <el-table-column prop="code" label="工单编号" width="130" />
+      <el-table :data="pagedList" border stripe>
+        <el-table-column prop="code" label="工单编号" width="150" />
         <el-table-column prop="name" label="任务名称" min-width="140" />
         <el-table-column prop="parcel" label="地块" />
         <el-table-column prop="park" label="所属园区" width="130" />
@@ -40,7 +40,7 @@
         <el-table-column prop="time" label="计划时间" width="110" />
         <el-table-column label="接单状态" width="100">
           <template #default="{ row }">
-            <el-tag :type="statusType(row.status)">{{ row.status }}</el-tag>
+            <el-tag :type="statusType(row.status)">{{ statusText(row.status) }}</el-tag>
           </template>
         </el-table-column>
         <el-table-column prop="clockin" label="打卡记录" width="120">
@@ -56,7 +56,7 @@
             <el-button link type="primary" v-perm="'task:redispatch'" @click="reDispatch(row)">改派</el-button>
             <!-- 打卡：执行类操作（超管/农户具备 task:clockin，主管无此操作） -->
             <el-button
-              v-if="row.status !== '已完成'"
+              v-if="row.status !== 'done'"
               link
               type="success"
               v-perm="'task:clockin'"
@@ -65,24 +65,31 @@
           </template>
         </el-table-column>
       </el-table>
-      <el-pagination class="pager" layout="total, prev, pager, next" :total="filteredList.length" :page-size="10" background />
+      <el-pagination
+        class="pager"
+        layout="total, prev, pager, next"
+        :total="filteredList.length"
+        :page-size="pageSize"
+        v-model:current-page="page"
+        background
+      />
     </el-card>
 
-    <!-- 派发弹窗 -->
-    <el-dialog v-model="dispatchVisible" title="派发农事工单" width="560px" top="8vh">
+    <!-- 派发弹窗（新派发 / 改派复用） -->
+    <el-dialog v-model="dispatchVisible" :title="editingTask ? '改派农事工单' : '派发农事工单'" width="560px" top="8vh">
       <div style="max-height: 62vh; overflow-y: auto; padding-right: 8px">
-      <el-form :model="dispatchForm" label-width="100px">
-        <el-form-item label="关联计划">
-          <el-select v-model="dispatchForm.plan" style="width: 100%">
-            <el-option v-for="p in plans" :key="p" :label="p" :value="p" />
+      <el-form ref="dispatchFormRef" :model="dispatchForm" :rules="dispatchRules" label-width="100px">
+        <el-form-item label="关联计划" prop="plan">
+          <el-select v-model="dispatchForm.plan" placeholder="请选择关联计划" style="width: 100%">
+            <el-option v-for="p in planOptions" :key="p.id" :label="p.name" :value="p.name" />
           </el-select>
         </el-form-item>
-        <el-form-item label="指派农户">
-          <el-select v-model="dispatchForm.worker" style="width: 100%">
+        <el-form-item label="指派农户" prop="worker">
+          <el-select v-model="dispatchForm.worker" placeholder="请选择指派对象" style="width: 100%">
             <el-option v-for="w in workers" :key="w" :label="w" :value="w" />
           </el-select>
         </el-form-item>
-        <el-form-item label="执行时间">
+        <el-form-item label="执行时间" prop="time">
           <el-date-picker v-model="dispatchForm.time" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
         </el-form-item>
         <el-form-item label="备注">
@@ -103,11 +110,12 @@ import { ref, reactive, computed } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useUserStore } from '@/store/user'
 import { getScopeParks } from '@/utils/permission'
+import { genSerial } from '@/utils/genSerial'
+import { mockPlans } from '@/mock/planData'
+import { mockTasks, nextTaskId, TASK_STATUS_TEXT, TASK_STATUS_TYPE } from '@/mock/taskData'
+import { mockStaff } from '@/mock/staffData'
 
 const query = reactive({ keyword: '', status: '' })
-const statuses = ['待接单', '已接单', '进行中', '已完成']
-const plans = ['番茄苗期施肥', '黄瓜定植', '水稻插秧', '番茄病虫害防治', '草莓采收']
-const workers = ['张农户', '李农户', '王工人', '赵工人']
 
 /* ========== 数据范围隔离（同一模块按角色仅展示管辖数据） ========== */
 const userStore = useUserStore()
@@ -123,13 +131,17 @@ const scopeText = computed(() => {
   return `数据范围：${scopeParks.join('、')}`
 })
 
-const list = ref([
-  { id: 1, code: 'GD-2026041001', name: '番茄苗期施肥', parcel: '一号温室大棚', park: '示范一号园区', worker: '张农户', time: '2026-04-10', status: '已完成', clockin: '04-10 08:20 打卡' },
-  { id: 2, code: 'GD-2026060102', name: '水稻插秧', parcel: '大田地块3号', park: '二号示范园', worker: '李农户', time: '2026-06-01', status: '待接单', clockin: '' },
-  { id: 3, code: 'GD-2026052003', name: '番茄病虫害防治', parcel: '一号温室大棚', park: '示范一号园区', worker: '王工人', time: '2026-05-20', status: '进行中', clockin: '05-20 09:00 打卡' },
-  { id: 4, code: 'GD-2026050504', name: '草莓采收', parcel: '草莓育苗棚', park: '二号示范园', worker: '赵工人', time: '2026-05-05', status: '已接单', clockin: '' },
-  { id: 5, code: 'GD-2026062005', name: '大田除草', parcel: '大田地块3号', park: '示范一号园区', worker: '李农户', time: '2026-06-20', status: '待接单', clockin: '' }
-])
+// 工单单源：与 mock/taskData.js 共用同一数组，派发/改派/打卡写回后农户首页同步可见
+const list = ref(mockTasks)
+
+// 员工档案单源：指派对象取在职的农户/工人
+const staffList = ref(mockStaff)
+const workers = computed(() =>
+  staffList.value.filter(s => s.status === '在职' && s.post !== '技术员').map(s => s.name)
+)
+
+// 关联计划选项：农事计划单源
+const planOptions = mockPlans
 
 const filteredList = computed(() => list.value.filter(item => {
   // 1. 园区范围：主管/农户仅见管辖园区工单，超管见全部
@@ -141,36 +153,101 @@ const filteredList = computed(() => list.value.filter(item => {
     (!query.status || item.status === query.status)
 }))
 
-const statusType = s => ({ 待接单: 'info', 已接单: 'warning', 进行中: 'primary', 已完成: 'success' }[s] || 'info')
+/* ========== 分页：computed + slice 真实分页 ========== */
+const page = ref(1)
+const pageSize = 10
+const pagedList = computed(() =>
+  filteredList.value.slice((page.value - 1) * pageSize, page.value * pageSize)
+)
 
+const statusText = s => TASK_STATUS_TEXT[s] || s
+const statusType = s => TASK_STATUS_TYPE[s] || 'info'
+
+/* ========== 派发 / 改派弹窗 ========== */
 const dispatchVisible = ref(false)
+const dispatchFormRef = ref()
+const editingTask = ref(null) // null=新派发模式，否则为改派目标工单
 const dispatchForm = reactive({ plan: '', worker: '', time: '', remark: '' })
 
-const viewRecord = row => ElMessage.info(`查看工单 ${row.code} 的打卡记录与现场照片`)
+const dispatchRules = {
+  plan: [{ required: true, message: '请选择关联计划', trigger: 'change' }],
+  worker: [{ required: true, message: '请选择指派农户', trigger: 'change' }],
+  time: [{ required: true, message: '请选择执行时间', trigger: 'change' }]
+}
 
-const reDispatch = row => {
-  dispatchForm.plan = row.name
-  dispatchForm.worker = row.worker
+const openDispatch = () => {
+  editingTask.value = null
+  Object.assign(dispatchForm, { plan: '', worker: '', time: '', remark: '' })
   dispatchVisible.value = true
 }
 
-/** 工单打卡（task:clockin：超管/农户可执行，主管无此操作） */
+const reDispatch = row => {
+  editingTask.value = row
+  Object.assign(dispatchForm, { plan: row.name, worker: row.worker, time: row.time, remark: row.remark || '' })
+  dispatchVisible.value = true
+}
+
+/** 派发/改派：写回共享任务数组，未命中目标时报错不误报成功 */
+const handleDispatch = () => {
+  dispatchFormRef.value?.validate(valid => {
+    if (!valid) return
+    if (editingTask.value) {
+      const idx = list.value.findIndex(t => t.id === editingTask.value.id)
+      if (idx === -1) {
+        ElMessage.error('工单不存在，保存失败')
+        return
+      }
+      Object.assign(list.value[idx], {
+        name: dispatchForm.plan,
+        worker: dispatchForm.worker,
+        time: dispatchForm.time,
+        remark: dispatchForm.remark
+      })
+      ElMessage.success('工单改派成功')
+    } else {
+      // 新派发：地块/园区由关联计划与既有工单推导
+      const parcel = mockPlans.find(p => p.name === dispatchForm.plan)?.parcel || ''
+      const park = list.value.find(t => t.parcel === parcel)?.park || '示范一号园区'
+      list.value.push({
+        id: nextTaskId(),
+        code: genSerial('GD-', { withDate: true, len: 4 }),
+        name: dispatchForm.plan,
+        parcel,
+        park,
+        worker: dispatchForm.worker,
+        time: dispatchForm.time,
+        actualTime: '',
+        status: 'pending',
+        clockin: '',
+        remark: dispatchForm.remark
+      })
+      ElMessage.success('工单派发成功')
+    }
+    dispatchVisible.value = false
+  })
+}
+
+const viewRecord = row => ElMessage.info(`查看工单 ${row.code} 的打卡记录与现场照片`)
+
+/** 工单打卡（task:clockin：超管/农户可执行，主管无此操作），状态写回共享数组 */
 const handleClockin = row => {
-  row.status = '已完成'
-  row.clockin = new Date().toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(/\//g, '-') + ' 打卡'
+  const idx = list.value.findIndex(t => t.id === row.id)
+  if (idx === -1) {
+    ElMessage.error('工单不存在，打卡失败')
+    return
+  }
+  const now = new Date()
+  const pad = n => String(n).padStart(2, '0')
+  const day = `${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+  Object.assign(list.value[idx], {
+    status: 'done',
+    actualTime: `${now.getFullYear()}-${day}`,
+    clockin: `${day} ${pad(now.getHours())}:${pad(now.getMinutes())} 打卡`
+  })
   ElMessage.success(`工单 ${row.code} 打卡成功，待主管确认`)
 }
 
-const handleDispatch = () => {
-  if (!dispatchForm.plan || !dispatchForm.worker) {
-    ElMessage.warning('请选择计划与农户')
-    return
-  }
-  ElMessage.success('工单派发成功')
-  dispatchVisible.value = false
-}
-
-const handleSearch = () => {}
+const handleSearch = () => { page.value = 1 }
 </script>
 
 <style scoped>

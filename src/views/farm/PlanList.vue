@@ -86,6 +86,7 @@
 <script setup>
 import { ref, reactive, computed } from 'vue'
 import { useRouter } from 'vue-router'
+import { mockPlans } from '@/mock/planData'
 
 const router = useRouter()
 const view = ref('list')
@@ -94,14 +95,8 @@ const parcels = ['一号温室大棚', '二号温室大棚', '大田地块3号',
 
 const query = reactive({ type: '', parcel: '', status: '' })
 
-const list = ref([
-  { id: 1, name: '番茄苗期施肥', type: '施肥', parcel: '一号温室大棚', crop: '番茄', time: '2026-04-10', owner: '刘念', status: '已完成' },
-  { id: 2, name: '黄瓜定植', type: '播种', parcel: '二号温室大棚', crop: '黄瓜', time: '2026-03-15', owner: '戴佩利', status: '已完成' },
-  { id: 3, name: '水稻插秧', type: '播种', parcel: '大田地块3号', crop: '水稻', time: '2026-06-01', owner: '刘念', status: '待执行' },
-  { id: 4, name: '番茄病虫害防治', type: '打药', parcel: '一号温室大棚', crop: '番茄', time: '2026-05-20', owner: '戴佩利', status: '进行中' },
-  { id: 5, name: '草莓采收', type: '采收', parcel: '草莓育苗棚', crop: '草莓', time: '2026-05-05', owner: '刘念', status: '待执行' },
-  { id: 6, name: '大田除草', type: '除草', parcel: '大田地块3号', crop: '水稻', time: '2026-06-20', owner: '戴佩利', status: '待执行' }
-])
+// 与 PlanEdit 共用同一份数组，编辑保存后返回列表即可看到最新数据
+const list = ref(mockPlans)
 
 const filteredList = computed(() => list.value.filter(item =>
   (!query.type || item.type === query.type) &&

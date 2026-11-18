@@ -11,6 +11,15 @@
 import { computed, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Search, FullScreen } from '@element-plus/icons-vue'
+import { logger } from '@/utils/logger'
+
+/** 日期格式化（抓图文件名用，YYYY-MM-DD） */
+const formatDate = (date) => {
+  const y = date.getFullYear()
+  const m = String(date.getMonth() + 1).padStart(2, '0')
+  const d = String(date.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
+}
 
 /* ========== 1. Mock 摄像头数据 ========== */
 /** 分组：每个分组下挂具体摄像头，摄像头带 id / 名称 / 状态 */
@@ -88,9 +97,14 @@ const currentCamera = computed(
 /** 是否为摄像头节点（叶子节点），用于控制状态点显示 */
 const isLeafCamera = (data) => !data.children?.length
 
-/** 点击树节点：仅摄像头（叶子节点）可切换画面 */
+/** 点击树节点：仅在线摄像头（叶子节点）可切换画面 */
 const handleNodeClick = (data, node) => {
   if (node.childNodes.length) return // 分组节点忽略
+  if (data.online === false) {
+    // 离线摄像头拦截：状态点显示离线却照播画面会造成误导
+    ElMessage.warning('该摄像头已离线，暂无法查看画面')
+    return
+  }
   currentCameraId.value = data.id
 }
 
@@ -107,13 +121,15 @@ const screenOptions = [
 /** 网格列数：开方取整，1→1 列，4→2 列，9→3 列 */
 const gridColumns = computed(() => Math.sqrt(screenMode.value))
 
-/** 当前分屏下要渲染的摄像头（按分屏数量截取，从当前选中项开始循环） */
+/** 当前分屏下要渲染的摄像头（从当前选中项顺延；摄像头数少于分屏数时多余格留空，不重复取模） */
 const visibleCameras = computed(() => {
   const list = cameraList.value
   const startIndex = list.findIndex((c) => c.id === currentCameraId.value)
   const offset = startIndex < 0 ? 0 : startIndex
 
-  return Array.from({ length: screenMode.value }, (_, i) => list[(offset + i) % list.length])
+  return Array.from({ length: screenMode.value }, (_, i) =>
+    i < list.length ? list[(offset + i) % list.length] : null
+  )
 })
 
 /** 切换分屏 */
@@ -145,9 +161,32 @@ const handleDirection = (label) => {
   ElMessage.info(`云台控制：${label}`)
 }
 
-/** 抓图（模拟） */
+/** 抓图：截取当前画面为 PNG 并触发下载；视频未就绪或源受跨域保护时如实报错（不假成功） */
 const handleCapture = () => {
-  ElMessage.success('抓图成功')
+  // 1 分屏下首个 video 即当前选中画面
+  const video = videoGridRef.value?.querySelector('.video-el')
+  if (!video || video.readyState < 2 || !video.videoWidth) {
+    ElMessage.error('抓图失败：视频画面尚未就绪，请稍后重试')
+    return
+  }
+
+  try {
+    const canvas = document.createElement('canvas')
+    canvas.width = video.videoWidth
+    canvas.height = video.videoHeight
+    canvas.getContext('2d').drawImage(video, 0, 0)
+
+    const filename = `${currentCamera.value.label}-抓图-${formatDate(new Date())}.png`
+    const link = document.createElement('a')
+    link.download = filename
+    link.href = canvas.toDataURL('image/png')
+    link.click()
+    ElMessage.success(`抓图成功，已下载：${filename}`)
+  } catch (error) {
+    // 跨域视频源无 CORS 头时 canvas 被污染，toDataURL 抛 SecurityError
+    logger.error('monitor.capture.failed', { message: error?.message })
+    ElMessage.error('抓图失败：当前演示视频源受跨域保护，无法截取画面')
+  }
 }
 </script>
 
@@ -223,47 +262,54 @@ const handleCapture = () => {
         :style="{ gridTemplateColumns: `repeat(${gridColumns}, minmax(0, 1fr))` }"
       >
         <div
-          v-for="camera in visibleCameras"
-          :key="`${screenMode}-${camera.id}`"
+          v-for="(camera, index) in visibleCameras"
+          :key="`${screenMode}-${camera ? camera.id : `empty-${index}`}`"
           class="video-cell"
         >
-          <!-- 占位视频：muted 保证自动播放，loop 循环 -->
-          <video
-            class="video-el"
-            :src="VIDEO_SRC"
-            autoplay
-            muted
-            loop
-            playsinline
-          ></video>
+          <template v-if="camera">
+            <!-- 占位视频：muted 保证自动播放，loop 循环 -->
+            <video
+              class="video-el"
+              :src="VIDEO_SRC"
+              autoplay
+              muted
+              loop
+              playsinline
+            ></video>
 
-          <!-- 左上角：摄像头名称标签 -->
-          <span class="cell-tag cell-tag--name">{{ camera.name }}</span>
+            <!-- 左上角：摄像头名称标签 -->
+            <span class="cell-tag cell-tag--name">{{ camera.name }}</span>
 
-          <!-- 右上角：REC 录制中 -->
-          <span class="cell-tag cell-tag--rec">
-            <span class="rec-dot"></span>
-            REC
-          </span>
+            <!-- 右上角：REC 录制中 -->
+            <span class="cell-tag cell-tag--rec">
+              <span class="rec-dot"></span>
+              REC
+            </span>
 
-          <!-- 离线状态遮罩 -->
-          <div v-if="!camera.online" class="cell-offline">
-            <span class="offline-text">设备离线</span>
-          </div>
-
-          <!-- 1 分屏时：底部悬浮云台控制条 -->
-          <div v-if="screenMode === 1" class="ptz-bar">
-            <div class="ptz-directions">
-              <button
-                v-for="dir in directions"
-                :key="dir.key"
-                class="ptz-btn"
-                @click="handleDirection(dir.label)"
-              >
-                {{ dir.label }}
-              </button>
+            <!-- 离线状态遮罩 -->
+            <div v-if="!camera.online" class="cell-offline">
+              <span class="offline-text">设备离线</span>
             </div>
-            <button class="ptz-capture" @click="handleCapture">抓图</button>
+
+            <!-- 1 分屏时：底部悬浮云台控制条 -->
+            <div v-if="screenMode === 1" class="ptz-bar">
+              <div class="ptz-directions">
+                <button
+                  v-for="dir in directions"
+                  :key="dir.key"
+                  class="ptz-btn"
+                  @click="handleDirection(dir.label)"
+                >
+                  {{ dir.label }}
+                </button>
+              </div>
+              <button class="ptz-capture" @click="handleCapture">抓图</button>
+            </div>
+          </template>
+
+          <!-- 摄像头数少于分屏数：空闲通道占位 -->
+          <div v-else class="cell-empty">
+            <span>空闲通道</span>
           </div>
         </div>
       </div>
@@ -514,6 +560,23 @@ const handleCapture = () => {
     background-color: rgba(255, 255, 255, 0.12);
     color: #e5e7eb;
     font-size: 12px;
+  }
+}
+
+/* 空闲通道占位（摄像头数少于分屏数时显示） */
+.cell-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed var(--el-border-color, #dcdfe6);
+  background-color: rgba(0, 0, 0, 0.2);
+
+  span {
+    color: #9ca3af;
+    font-size: 13px;
+    letter-spacing: 2px;
   }
 }
 

@@ -9,40 +9,39 @@
  * 2. 左侧（1/3）设备信息 + 远程控制（二次确认 + 1 秒模拟指令下发）；
  * 3. 右侧（2/3）最新上报数据 + 24 小时温湿度双折线图。
  */
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import * as echarts from 'echarts'
+import { init as echartsInit, linearGradient } from '@/utils/charts'
+import {
+  DEVICE_STATUS,
+  DEFAULT_DEVICE_ID,
+  DEVICE_ID_PATTERN,
+  getDeviceById
+} from '@/mock/deviceData'
+import { CHART_COLORS } from '@/utils/theme'
 
-/* ========== 1. Mock 设备数据（按设备 ID 查询） ========== */
-const mockDevices = {
-  'DEV-1001': {
-    id: 'DEV-1001',
-    name: '1 号大棚温湿度传感器',
-    mac: '00:1A:2B:3C:4D:01',
-    type: '环境传感器',
-    greenhouse: '1 号大棚',
-    accessTime: '2025-03-12 09:18:00',
-    status: 'online'
-  },
-  'DEV-1002': {
-    id: 'DEV-1002',
-    name: '智能水肥一体机',
-    mac: '00:1A:2B:3C:4D:02',
-    type: '灌溉设备',
-    greenhouse: '2 号大棚',
-    accessTime: '2025-04-02 14:32:00',
-    status: 'online'
-  }
-}
+/* ========== 1. 设备数据（共享 Mock 模块，与列表页同一数据源） ========== */
 
 const route = useRoute()
 const router = useRouter()
 
-/** 设备 ID：优先取路由 query，缺省时用演示设备 */
-const deviceId = computed(() => route.query.id || 'DEV-1001')
-/** 当前设备信息（找不到时回落到默认演示设备） */
-const device = computed(() => mockDevices[deviceId.value] || mockDevices['DEV-1001'])
+/** 设备 ID：无参数时展示演示设备；带参数时严格校验 DEV 编号格式，非法链接视为无效 */
+const deviceId = computed(() => {
+  const raw = route.query.id
+  if (!raw) return DEFAULT_DEVICE_ID
+  return DEVICE_ID_PATTERN.test(String(raw)) ? String(raw) : ''
+})
+/** 当前设备信息：查不到返回 null，页面展示“设备不存在”空态（不再静默回落到其他设备） */
+const device = computed(() => (deviceId.value ? getDeviceById(deviceId.value) : null))
+/** 状态标签信息：status 非法值时按离线兜底 */
+const statusInfo = computed(
+  () => DEVICE_STATUS[device.value?.status] || DEVICE_STATUS.offline
+)
+/** 最新上报数据：Mock 占位，接口接入后由实时数据替换 */
+const latestReport = computed(
+  () => device.value?.latest || { temperature: '-', humidity: '-', time: '--:--:--' }
+)
 
 /** 返回设备列表 */
 const handleBack = () => {
@@ -58,30 +57,28 @@ const isPowerOn = ref(true)
  * 返回 Promise<boolean>：先二次确认，再模拟 1 秒指令下发，成功才允许切换
  * 等待期间 el-switch 会自动显示 Loading
  */
-const beforePowerChange = () => {
+const beforePowerChange = async () => {
   const targetOn = !isPowerOn.value
   const action = targetOn ? '开启' : '关闭'
 
-  return ElMessageBox.confirm(
-    `确定要${action}该设备吗？此操作会影响现场环境`,
-    '操作确认',
-    {
-      confirmButtonText: '确定',
-      cancelButtonText: '取消',
-      type: 'warning'
-    }
-  )
-    .then(
-      () =>
-        new Promise((resolve) => {
-          // 模拟 1 秒指令下发
-          setTimeout(() => {
-            ElMessage.success(`设备已${action}`)
-            resolve(true) // 返回 true 后才切换开关状态
-          }, 1000)
-        })
+  try {
+    await ElMessageBox.confirm(
+      `确定要${action}该设备吗？此操作会影响现场环境`,
+      '操作确认',
+      {
+        confirmButtonText: '确定',
+        cancelButtonText: '取消',
+        type: 'warning'
+      }
     )
-    .catch(() => false) // 取消操作，保持原状态
+  } catch {
+    return false // 用户取消，保持原状态
+  }
+
+  // 模拟 1 秒指令下发，期间 el-switch 自动 Loading
+  await new Promise((resolve) => setTimeout(resolve, 1000))
+  ElMessage.success(`设备已${action}`)
+  return true // 返回 true 后才切换开关状态
 }
 
 /* ========== 3. ECharts 历史趋势 ========== */
@@ -103,15 +100,15 @@ const humidityData = [
 
 const initChart = () => {
   if (!chartRef.value) return
-  chart = echarts.init(chartRef.value)
+  chart = echartsInit(chartRef.value)
 
   chart.setOption({
     tooltip: {
       trigger: 'axis',
-      axisPointer: { lineStyle: { color: '#e5e7eb' } },
+      axisPointer: { lineStyle: { color: CHART_COLORS.divider } },
       backgroundColor: 'rgba(255, 255, 255, 0.96)',
-      borderColor: '#e5e7eb',
-      textStyle: { color: '#111827', fontSize: 12 },
+      borderColor: CHART_COLORS.divider,
+      textStyle: { color: CHART_COLORS.textPrimary, fontSize: 12 },
       extraCssText: 'box-shadow: 0 8px 24px rgba(0,0,0,0.06); border-radius: 8px;'
     },
     legend: {
@@ -120,35 +117,35 @@ const initChart = () => {
       icon: 'circle',
       itemWidth: 8,
       itemHeight: 8,
-      textStyle: { color: '#6b7280', fontSize: 12 }
+      textStyle: { color: CHART_COLORS.textSecondary, fontSize: 12 }
     },
     grid: { left: 8, right: 8, top: 40, bottom: 8, containLabel: true },
     xAxis: {
       type: 'category',
       boundaryGap: false,
       data: hours,
-      axisLine: { lineStyle: { color: '#e5e7eb' } },
+      axisLine: { lineStyle: { color: CHART_COLORS.divider } },
       axisTick: { show: false },
-      axisLabel: { color: '#9ca3af', fontSize: 11, interval: 3 }
+      axisLabel: { color: CHART_COLORS.textLight, fontSize: 11, interval: 3 }
     },
     yAxis: [
       {
         type: 'value',
         name: '温度',
-        nameTextStyle: { color: '#9ca3af', fontSize: 11 },
+        nameTextStyle: { color: CHART_COLORS.textLight, fontSize: 11 },
         splitLine: { show: false },
         axisLine: { show: false },
         axisTick: { show: false },
-        axisLabel: { color: '#9ca3af', fontSize: 11, formatter: '{value}°' }
+        axisLabel: { color: CHART_COLORS.textLight, fontSize: 11, formatter: '{value}°' }
       },
       {
         type: 'value',
         name: '湿度',
-        nameTextStyle: { color: '#9ca3af', fontSize: 11 },
+        nameTextStyle: { color: CHART_COLORS.textLight, fontSize: 11 },
         splitLine: { show: false },
         axisLine: { show: false },
         axisTick: { show: false },
-        axisLabel: { color: '#9ca3af', fontSize: 11, formatter: '{value}%' }
+        axisLabel: { color: CHART_COLORS.textLight, fontSize: 11, formatter: '{value}%' }
       }
     ],
     series: [
@@ -158,10 +155,10 @@ const initChart = () => {
         smooth: true,
         symbol: 'none',
         data: temperatureData,
-        lineStyle: { width: 2.5, color: '#10b981' },
-        itemStyle: { color: '#10b981' },
+        lineStyle: { width: 2.5, color: CHART_COLORS.primary },
+        itemStyle: { color: CHART_COLORS.primary },
         areaStyle: {
-          color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+          color: linearGradient([
             { offset: 0, color: 'rgba(16, 185, 129, 0.18)' },
             { offset: 1, color: 'rgba(16, 185, 129, 0)' }
           ])
@@ -177,7 +174,7 @@ const initChart = () => {
         lineStyle: { width: 2.5, color: '#3b82f6' },
         itemStyle: { color: '#3b82f6' },
         areaStyle: {
-          color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+          color: linearGradient([
             { offset: 0, color: 'rgba(59, 130, 246, 0.16)' },
             { offset: 1, color: 'rgba(59, 130, 246, 0)' }
           ])
@@ -187,9 +184,11 @@ const initChart = () => {
   })
 }
 
-/** 自适应 */
+/** 自适应（150ms 防抖，拖动窗口期间避免频繁重排） */
+let resizeTimer = null
 const handleResize = () => {
-  chart?.resize()
+  clearTimeout(resizeTimer)
+  resizeTimer = setTimeout(() => chart?.resize(), 150)
 }
 
 onMounted(() => {
@@ -197,8 +196,22 @@ onMounted(() => {
   window.addEventListener('resize', handleResize)
 })
 
+// 同路由仅 query 变化时组件不重挂载：设备从“不存在”变为存在时补建图表，变为无效时销毁
+watch(
+  device,
+  (val) => {
+    if (val && !chart) initChart()
+    if (!val && chart) {
+      chart.dispose()
+      chart = null
+    }
+  },
+  { flush: 'post' }
+)
+
 onUnmounted(() => {
   window.removeEventListener('resize', handleResize)
+  clearTimeout(resizeTimer)
   chart?.dispose()
   chart = null
 })
@@ -209,11 +222,13 @@ onUnmounted(() => {
     <!-- ==================== 顶部：返回 + 标题 ==================== -->
     <header class="page-head">
       <el-page-header title="返回设备列表" @back="handleBack" />
-      <h1 class="page-title">设备详情：{{ device.name }}</h1>
+      <h1 class="page-title">
+        设备详情：{{ device ? device.name : '设备不存在' }}
+      </h1>
     </header>
 
-    <!-- ==================== 主体：左右分栏 ==================== -->
-    <div class="content-row">
+    <!-- ==================== 主体：左右分栏（设备不存在时展示空态） ==================== -->
+    <div v-if="device" class="content-row">
       <!-- 左侧：设备信息 + 远程控制 -->
       <section class="panel panel--left">
         <h2 class="panel-title">设备信息</h2>
@@ -237,7 +252,13 @@ onUnmounted(() => {
           </li>
           <li class="info-item">
             <span class="info-label">当前状态</span>
-            <el-tag class="online-tag" effect="plain">在线</el-tag>
+            <el-tag
+              class="online-tag"
+              :class="statusInfo.tagClass"
+              effect="plain"
+            >
+              {{ statusInfo.text }}
+            </el-tag>
           </li>
         </ul>
 
@@ -277,22 +298,26 @@ onUnmounted(() => {
       <section class="panel panel--right">
         <div class="panel-head">
           <h2 class="panel-title">最新上报数据</h2>
-          <span class="update-time">更新于 10:30:15</span>
+          <span class="update-time">更新于 {{ latestReport.time }}</span>
         </div>
 
-        <!-- 3 个大号数字卡片 -->
+        <!-- 3 个大号数字卡片（数据来自共享 Mock 的 latest 字段） -->
         <div class="metric-row">
           <div class="metric-card">
             <p class="metric-label">温度</p>
-            <p class="metric-value">26<span class="metric-unit">℃</span></p>
+            <p class="metric-value">
+              {{ latestReport.temperature }}<span class="metric-unit">℃</span>
+            </p>
           </div>
           <div class="metric-card">
             <p class="metric-label">湿度</p>
-            <p class="metric-value">65<span class="metric-unit">%</span></p>
+            <p class="metric-value">
+              {{ latestReport.humidity }}<span class="metric-unit">%</span>
+            </p>
           </div>
           <div class="metric-card">
             <p class="metric-label">上报时间</p>
-            <p class="metric-value metric-value--time">10:30:15</p>
+            <p class="metric-value metric-value--time">{{ latestReport.time }}</p>
           </div>
         </div>
 
@@ -302,6 +327,12 @@ onUnmounted(() => {
         <div ref="chartRef" class="chart-container"></div>
       </section>
     </div>
+
+    <el-empty
+      v-else
+      class="device-empty"
+      description="设备不存在或链接无效，请返回设备列表重新进入"
+    />
   </div>
 </template>
 
@@ -318,18 +349,18 @@ onUnmounted(() => {
 
   :deep(.el-page-header__title) {
     font-size: 13px;
-    color: #6b7280;
+    color: var(--text-secondary);
   }
 
   :deep(.el-page-header__icon) {
-    color: #6b7280;
+    color: var(--text-secondary);
   }
 
   .page-title {
     margin-top: 14px;
     font-size: 24px;
     font-weight: 700;
-    color: #111827;
+    color: var(--text-primary);
   }
 }
 
@@ -361,7 +392,7 @@ onUnmounted(() => {
 .panel-title {
   font-size: 16px;
   font-weight: 600;
-  color: #111827;
+  color: var(--text-primary);
 }
 
 .panel-head {
@@ -381,7 +412,7 @@ onUnmounted(() => {
   justify-content: space-between;
   gap: 12px;
   padding: 13px 0;
-  border-bottom: 1px solid #f1f5f9;
+  border-bottom: 1px solid var(--border-light);
 
   &:last-child {
     border-bottom: none;
@@ -389,13 +420,13 @@ onUnmounted(() => {
 
   .info-label {
     font-size: 13px;
-    color: #9ca3af;
+    color: var(--text-placeholder);
   }
 
   .info-value {
     font-size: 13px;
     font-weight: 500;
-    color: #111827;
+    color: var(--text-primary);
     text-align: right;
     word-break: break-all;
   }
@@ -407,6 +438,17 @@ onUnmounted(() => {
     background-color: #e8f5e9;
     color: #2e7d32;
     font-size: 12px;
+
+    /* 离线 / 故障状态变体（与共享状态字典的 tagClass 对应） */
+    &.is-offline {
+      background-color: var(--bg-hover);
+      color: var(--text-secondary);
+    }
+
+    &.is-fault {
+      background-color: #fef2f2;
+      color: #dc2626;
+    }
   }
 }
 
@@ -426,12 +468,12 @@ onUnmounted(() => {
   .control-title {
     font-size: 15px;
     font-weight: 600;
-    color: #111827;
+    color: var(--text-primary);
   }
 
   .control-subtitle {
     font-size: 12px;
-    color: #9ca3af;
+    color: var(--text-placeholder);
   }
 }
 
@@ -447,13 +489,13 @@ onUnmounted(() => {
   .state-label {
     margin-bottom: 4px;
     font-size: 12px;
-    color: #9ca3af;
+    color: var(--text-placeholder);
   }
 
   .state-desc {
     font-size: 15px;
     font-weight: 600;
-    color: #9ca3af;
+    color: var(--text-placeholder);
 
     &.is-on {
       color: #2e7d32;
@@ -465,13 +507,13 @@ onUnmounted(() => {
   margin-top: 14px;
   font-size: 12px;
   line-height: 1.6;
-  color: #9ca3af;
+  color: var(--text-placeholder);
 }
 
 /* ========== 右侧最新数据 ========== */
 .update-time {
   font-size: 12px;
-  color: #9ca3af;
+  color: var(--text-placeholder);
 }
 
 .metric-row {
@@ -489,18 +531,18 @@ onUnmounted(() => {
   .metric-label {
     margin-bottom: 10px;
     font-size: 12px;
-    color: #9ca3af;
+    color: var(--text-placeholder);
   }
 
   .metric-value {
     font-size: 32px;
     font-weight: 700;
     line-height: 1.1;
-    color: #111827;
+    color: var(--text-primary);
 
     &--time {
       font-size: 22px;
-      color: #10b981;
+      color: var(--success);
     }
   }
 
@@ -508,7 +550,7 @@ onUnmounted(() => {
     margin-left: 4px;
     font-size: 14px;
     font-weight: 400;
-    color: #9ca3af;
+    color: var(--text-placeholder);
   }
 }
 

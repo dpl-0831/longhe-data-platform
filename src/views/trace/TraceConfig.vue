@@ -53,22 +53,19 @@
 <script setup>
 import { reactive, computed } from 'vue'
 import { ElMessage } from 'element-plus'
+import { batchNoList, getBatchByCode } from '@/mock/batchData'
 
-const batches = ['PC-20260505-001', 'PC-20260520-002', 'PC-20260601-003', 'PC-20260515-004']
-
-// 模拟批次详情
-const batchMap = {
-  'PC-20260505-001': { parcel: '草莓育苗棚', crop: '草莓', date: '2026-05-05' },
-  'PC-20260520-002': { parcel: '一号温室大棚', crop: '番茄', date: '2026-05-20' },
-  'PC-20260601-003': { parcel: '二号温室大棚', crop: '黄瓜', date: '2026-06-01' },
-  'PC-20260515-004': { parcel: '果园地块1号', crop: '柑橘', date: '2026-05-15' }
-}
+// 批次号下拉与详情均由批次单源派生，勿在页内硬编码
+const batches = batchNoList
 
 const form = reactive({ batchNo: '', items: ['农事记录', '农残检测报告'] })
 
 const allItems = ['农事记录', '环境数据快照', '农资使用记录', '农残检测报告', '地块/产地信息', '采收信息']
 
-const batchDetail = computed(() => batchMap[form.batchNo] || {})
+const batchDetail = computed(() => {
+  const b = getBatchByCode(form.batchNo)
+  return b ? { parcel: b.parcel, crop: b.crop, date: b.date } : {}
+})
 
 const save = () => {
   if (!form.batchNo) {

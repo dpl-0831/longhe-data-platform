@@ -14,100 +14,39 @@ import { computed, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Search, Plus } from '@element-plus/icons-vue'
 import { useRouter } from 'vue-router'
+import {
+  DEVICE_STATUS,
+  DEVICE_TYPE_OPTIONS,
+  GREENHOUSE_OPTIONS,
+  mockDevices
+} from '@/mock/deviceData'
+import { genSerial } from '@/utils/genSerial'
 
 const router = useRouter()
 
 /* ========== 1. 字典配置 ========== */
-/** 设备状态字典：文案 + 标签样式类 */
-const statusMap = {
-  online: { text: '在线', className: 'status-tag--online' },
-  offline: { text: '离线', className: 'status-tag--offline' },
-  fault: { text: '故障', className: 'status-tag--fault' }
-}
+/** 设备状态字典（来自共享 Mock 模块，与详情页保持一致） */
+const statusMap = DEVICE_STATUS
+
+/** 状态标签取值：status 非法值时按离线兜底，避免模板解引用报错 */
+const getStatus = (row) => statusMap[row.status] || statusMap.offline
 
 /** 弹窗下拉选项 */
-const typeOptions = ['环境传感器', '灌溉设备', '安防设备', '执行设备']
-const greenhouseOptions = ['1 号大棚', '2 号大棚', '3 号大棚', '试验田']
+const typeOptions = DEVICE_TYPE_OPTIONS
+const greenhouseOptions = GREENHOUSE_OPTIONS
 
 /* ========== 2. Mock 数据 ========== */
-const tableData = ref([
-  {
-    id: 'DEV-1001',
-    name: '土壤温湿度传感器',
-    mac: '00:1A:2B:3C:4D:01',
-    type: '环境传感器',
-    greenhouse: '1 号大棚',
-    status: 'online'
-  },
-  {
-    id: 'DEV-1002',
-    name: '智能水肥一体机',
-    mac: '00:1A:2B:3C:4D:02',
-    type: '灌溉设备',
-    greenhouse: '2 号大棚',
-    status: 'online'
-  },
-  {
-    id: 'DEV-1003',
-    name: '虫情测报灯',
-    mac: '00:1A:2B:3C:4D:03',
-    type: '环境传感器',
-    greenhouse: '3 号大棚',
-    status: 'online'
-  },
-  {
-    id: 'DEV-1004',
-    name: '大棚放风机',
-    mac: '00:1A:2B:3C:4D:04',
-    type: '执行设备',
-    greenhouse: '3 号大棚',
-    status: 'fault'
-  },
-  {
-    id: 'DEV-1005',
-    name: '气象站',
-    mac: '00:1A:2B:3C:4D:05',
-    type: '环境传感器',
-    greenhouse: '试验田',
-    status: 'offline'
-  },
-  {
-    id: 'DEV-1006',
-    name: '视频监控球机',
-    mac: '00:1A:2B:3C:4D:06',
-    type: '安防设备',
-    greenhouse: '2 号大棚',
-    status: 'offline'
-  },
-  {
-    id: 'DEV-1007',
-    name: '水肥流量计',
-    mac: '00:1A:2B:3C:4D:07',
-    type: '灌溉设备',
-    greenhouse: '1 号大棚',
-    status: 'online'
-  },
-  {
-    id: 'DEV-1008',
-    name: '土壤 pH 检测仪',
-    mac: '00:1A:2B:3C:4D:08',
-    type: '环境传感器',
-    greenhouse: '试验田',
-    status: 'offline'
-  }
-])
+/** 列表数据：直接引用共享 Mock 数组，增删改与详情页实时同步（同一数据源） */
+const tableData = ref(mockDevices)
 
 /* ========== 3. 统计卡片（动态计算） ========== */
 const stats = computed(() => {
-  const count = (status) =>
-    tableData.value.filter((item) => item.status === status).length
-
-  return {
-    total: tableData.value.length,
-    online: count('online'),
-    offline: count('offline'),
-    fault: count('fault')
+  // 单次遍历完成全部计数，避免每个统计项各做一次全表 filter
+  const result = { total: tableData.value.length, online: 0, offline: 0, fault: 0 }
+  for (const item of tableData.value) {
+    if (['online', 'offline', 'fault'].includes(item.status)) result[item.status] += 1
   }
+  return result
 })
 
 /* ========== 4. 筛选 ========== */
@@ -150,8 +89,21 @@ const form = reactive({
 
 /** 表单校验规则 */
 const rules = {
-  name: [{ required: true, message: '请输入设备名称', trigger: 'blur' }],
-  mac: [{ required: true, message: '请输入 MAC 地址', trigger: 'blur' }]
+  name: [
+    { required: true, message: '请输入设备名称', trigger: 'blur' },
+    { max: 15, message: '设备名称不能超过15字符', trigger: ['change', 'blur'] }
+  ],
+  mac: [
+    { required: true, message: '请输入 MAC 地址', trigger: 'blur' },
+    // MAC 格式校验：6 组十六进制，冒号或连字符分隔，如 AA:BB:CC:DD:EE:FF / AA-BB-CC-DD-EE-FF
+    {
+      pattern: /^([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$/,
+      message: 'MAC 地址格式不正确，应为 XX:XX:XX:XX:XX:XX（十六进制，冒号或连字符分隔）',
+      trigger: ['change', 'blur']
+    }
+  ],
+  type: [{ required: true, message: '请选择设备类型', trigger: 'change' }],
+  greenhouse: [{ required: true, message: '请选择所属地块', trigger: 'change' }]
 }
 
 /** 弹窗标题 */
@@ -184,25 +136,37 @@ const openDialog = (mode, row) => {
   }
 }
 
-/** 保存：新增时插入列表，编辑时更新对应行（均为本地模拟） */
+/** 新增：插入列表首位（编号走统一序号工具，本地模拟） */
+const handleAdd = () => {
+  tableData.value.unshift({
+    id: genSerial('DEV-'),
+    status: 'offline', // 新建设备默认离线，等待接入
+    accessTime: '未接入',
+    latest: { temperature: '-', humidity: '-', time: '--:--:--' },
+    ...form
+  })
+  ElMessage.success('新增成功')
+  return true
+}
+
+/** 编辑：更新对应行；未命中目标时提示失败，不误报成功 */
+const handleEdit = () => {
+  const target = tableData.value.find((item) => item.id === editingId.value)
+  if (!target) {
+    ElMessage.error('设备不存在，保存失败')
+    return false
+  }
+  Object.assign(target, form)
+  ElMessage.success('保存成功')
+  return true
+}
+
+/** 保存：校验通过后按弹窗模式分发到新增 / 编辑，成功才关闭弹窗 */
 const handleSave = () => {
   formRef.value?.validate((valid) => {
     if (!valid) return
-
-    if (dialogMode.value === 'add') {
-      tableData.value.unshift({
-        id: `DEV-${Date.now().toString().slice(-6)}`,
-        status: 'offline', // 新建设备默认离线，等待接入
-        ...form
-      })
-      ElMessage.success('新增成功')
-    } else {
-      const target = tableData.value.find((item) => item.id === editingId.value)
-      if (target) Object.assign(target, form)
-      ElMessage.success('保存成功')
-    }
-
-    dialogVisible.value = false
+    const success = dialogMode.value === 'add' ? handleAdd() : handleEdit()
+    if (success) dialogVisible.value = false
   })
 }
 
@@ -214,7 +178,9 @@ const handleDelete = async (row) => {
       cancelButtonText: '取消',
       type: 'warning'
     })
-    tableData.value = tableData.value.filter((item) => item.id !== row.id)
+    // splice 原地删除，保持共享数组引用不变，详情页可见删除结果
+    const index = tableData.value.findIndex((item) => item.id === row.id)
+    if (index > -1) tableData.value.splice(index, 1)
     ElMessage.success('删除成功')
   } catch {
     // 用户取消
@@ -274,8 +240,12 @@ const handleDelete = async (row) => {
             placeholder="全部状态"
             clearable
           >
-            <el-option label="在线" value="online" />
-            <el-option label="离线" value="offline" />
+            <el-option
+              v-for="(opt, key) in statusMap"
+              :key="key"
+              :label="opt.text"
+              :value="key"
+            />
           </el-select>
         </div>
 
@@ -295,10 +265,10 @@ const handleDelete = async (row) => {
           <template #default="{ row }">
             <el-tag
               class="status-tag"
-              :class="statusMap[row.status].className"
+              :class="getStatus(row).className"
               effect="plain"
             >
-              {{ statusMap[row.status].text }}
+              {{ getStatus(row).text }}
             </el-tag>
           </template>
         </el-table-column>
@@ -405,14 +375,14 @@ const handleDelete = async (row) => {
   .stat-label {
     margin-bottom: 10px;
     font-size: 13px;
-    color: #9ca3af;
+    color: var(--text-placeholder);
   }
 
   .stat-value {
     font-size: 28px;
     font-weight: 600;
     line-height: 1.2;
-    color: #111827; /* 设备总数：黑字 */
+    color: var(--text-primary); /* 设备总数：黑字 */
   }
 
   /* 在线：绿字 / 离线：灰字 / 故障：红字 */
@@ -421,7 +391,7 @@ const handleDelete = async (row) => {
   }
 
   .stat-value--offline {
-    color: #9ca3af;
+    color: var(--text-placeholder);
   }
 
   .stat-value--fault {
@@ -459,7 +429,7 @@ const handleDelete = async (row) => {
 
   :deep(.el-input__wrapper) {
     padding: 4px 14px;
-    background-color: #f5f5f6;
+    background-color: var(--bg-page);
     border-radius: 20px;
     box-shadow: none;
   }
@@ -471,7 +441,7 @@ const handleDelete = async (row) => {
 
   :deep(.el-select__wrapper) {
     padding: 4px 14px;
-    background-color: #f5f5f6;
+    background-color: var(--bg-page);
     border-radius: 20px;
     box-shadow: none;
   }
@@ -480,8 +450,8 @@ const handleDelete = async (row) => {
 /* 黑底白字胶囊按钮 */
 .add-btn {
   --el-button-text-color: #ffffff;
-  --el-button-bg-color: #111827;
-  --el-button-border-color: #111827;
+  --el-button-bg-color: var(--text-primary);
+  --el-button-border-color: var(--text-primary);
   --el-button-hover-text-color: #ffffff;
   --el-button-hover-bg-color: #000000;
   --el-button-hover-border-color: #000000;
@@ -505,15 +475,15 @@ const handleDelete = async (row) => {
   :deep(th.el-table__cell) {
     padding: 12px 8px;
     background-color: #f8fafc;
-    color: #6b7280;
+    color: var(--text-secondary);
     font-weight: 500;
-    border-bottom: 1px solid #f1f5f9;
+    border-bottom: 1px solid var(--border-light);
   }
 
   :deep(td.el-table__cell) {
     padding: 14px 8px;
-    color: #111827;
-    border-bottom: 1px solid #f1f5f9;
+    color: var(--text-primary);
+    border-bottom: 1px solid var(--border-light);
   }
 
   :deep(.el-table__row--striped td.el-table__cell) {
@@ -523,7 +493,7 @@ const handleDelete = async (row) => {
   /* 操作列文字按钮：主题绿 */
   .action-btn {
     padding: 0;
-    color: #10b981;
+    color: var(--success);
     font-size: 13px;
 
     & + .action-btn {
@@ -552,8 +522,8 @@ const handleDelete = async (row) => {
 
   /* 离线：浅灰底 + 深灰字 */
   &.status-tag--offline {
-    background-color: #f3f4f6;
-    color: #4b5563;
+    background-color: var(--bg-hover);
+    color: var(--text-regular);
   }
 
   /* 故障：浅红底 + 深红字 */
@@ -592,7 +562,7 @@ const handleDelete = async (row) => {
     }
 
     :deep(.el-form-item__label) {
-      color: #4b5563;
+      color: var(--text-regular);
       font-size: 13px;
     }
   }
@@ -600,8 +570,8 @@ const handleDelete = async (row) => {
   .cancel-btn {
     border: none;
     border-radius: 8px;
-    background-color: #f5f5f6;
-    color: #4b5563;
+    background-color: var(--bg-page);
+    color: var(--text-regular);
   }
 }
 </style>

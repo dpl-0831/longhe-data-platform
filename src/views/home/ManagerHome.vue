@@ -48,12 +48,14 @@
             <el-table-column prop="content" label="告警内容" />
             <el-table-column label="级别" width="80">
               <template #default="{ row }">
-                <el-tag :type="row.level === '紧急' ? 'danger' : 'warning'" size="small">{{ row.level }}</el-tag>
+                <el-tooltip :content="levelMeta(row.level).text" placement="top">
+                  <el-tag :type="levelMeta(row.level).tagColor" size="small">{{ levelMeta(row.level).name }}</el-tag>
+                </el-tooltip>
               </template>
             </el-table-column>
             <el-table-column label="操作" width="90" fixed="right">
-              <template #default>
-                <el-button link type="primary" v-perm="'alert:handle'" @click="$router.push('/alerts/detail')">处置</el-button>
+              <template #default="{ row }">
+                <el-button link type="primary" v-perm="'alert:handle'" @click="$router.push({ path: '/alerts/detail', query: { id: row.id } })">处置</el-button>
               </template>
             </el-table-column>
           </el-table>
@@ -111,12 +113,25 @@ const stats = [
   { label: '本周工单', value: 12 }
 ]
 
-/** 本园区告警：全部归属示范一号园区 */
+/** 本园区告警：全部归属示范一号园区（id 与 /alerts/detail 的 query.id 读取逻辑对应） */
 const alerts = [
-  { time: '11-12 09:24', target: '一号温室大棚', content: '棚内温度 36.5℃ 超阈值', level: '紧急' },
-  { time: '11-12 08:10', target: '二号露天菜地', content: '土壤湿度低于 30%', level: '一般' },
-  { time: '11-11 17:42', target: '一号温室大棚', content: '病虫害识别置信度 92%', level: '紧急' }
+  { id: 1, time: '11-12 09:24', target: '一号温室大棚', content: '棚内温度 36.5℃ 超阈值', level: '紧急' },
+  { id: 2, time: '11-12 08:10', target: '二号露天菜地', content: '土壤湿度低于 30%', level: '一般' },
+  { id: 3, time: '11-11 17:42', target: '一号温室大棚', content: '病虫害识别置信度 92%', level: '紧急' }
 ]
+
+/**
+ * 告警等级映射（本页唯一口径，三级与告警模块保持一致）：
+ * name 等级名 / tagColor el-tag 颜色 / text 处置提示文案
+ */
+const ALERT_LEVEL_MAP = {
+  一般: { name: '一般', tagColor: 'info', text: '一般提示，可择期处理' },
+  严重: { name: '严重', tagColor: 'warning', text: '请尽快安排处理' },
+  紧急: { name: '紧急', tagColor: 'danger', text: '请立即处置' }
+}
+
+/** 读取等级映射（未知等级兜底为「一般」） */
+const levelMeta = (level) => ALERT_LEVEL_MAP[level] || ALERT_LEVEL_MAP.一般
 
 const tasks = [
   { name: '番茄施肥工单', pct: 100 },

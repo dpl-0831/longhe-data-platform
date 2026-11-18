@@ -65,7 +65,11 @@
         <el-table-column prop="area" label="面积(亩)" width="90" />
         <el-table-column prop="soil" label="土壤类型" width="110" />
         <el-table-column prop="crop" label="当前作物" width="110" />
-        <el-table-column prop="period" label="种植周期" width="150" />
+        <el-table-column label="种植周期" width="150">
+          <template #default="{ row }">
+            {{ row.periodStart }} ~ {{ row.periodEnd || '长期' }}
+          </template>
+        </el-table-column>
         <el-table-column label="状态" width="90">
           <template #default="{ row }">
             <el-tag :type="row.status === '种植中' ? 'success' : 'info'">{{ row.status }}</el-tag>
@@ -92,22 +96,23 @@
 <script setup>
 import { ref, reactive, computed } from 'vue'
 import { useRouter } from 'vue-router'
+import { mockParcels } from '@/mock/parcelData'
 
 const router = useRouter()
 const crops = ['水稻', '小麦', '番茄', '黄瓜', '草莓', '玉米']
 
 const query = reactive({ keyword: '', crop: '' })
 
-const stats = reactive({ total: 68, area: 1520, planting: 42 })
+// 与 ParcelEdit 共用同一份数组，编辑保存后返回列表即可看到最新数据
+const list = ref(mockParcels)
 
-const list = ref([
-  { id: 1, code: 'DK-001', name: '一号温室大棚', location: '园区A区·东侧', area: 12.5, soil: '壤土', crop: '番茄', period: '2026-03-01 ~ 2026-07-31', status: '种植中' },
-  { id: 2, code: 'DK-002', name: '二号温室大棚', location: '园区A区·西侧', area: 15, soil: '沙壤土', crop: '黄瓜', period: '2026-03-15 ~ 2026-08-15', status: '种植中' },
-  { id: 3, code: 'DK-003', name: '大田地块3号', location: '园区B区·南侧', area: 86, soil: '黏土', crop: '水稻', period: '2026-04-01 ~ 2026-10-30', status: '种植中' },
-  { id: 4, code: 'DK-004', name: '果园地块1号', location: '园区C区·山坡', area: 45, soil: '红壤', crop: '柑橘', period: '2025-03-01 ~ 长期', status: '种植中' },
-  { id: 5, code: 'DK-005', name: '草莓育苗棚', location: '园区A区·北侧', area: 8, soil: '基质', crop: '草莓', period: '2026-02-20 ~ 2026-06-30', status: '休耕' },
-  { id: 6, code: 'DK-006', name: '大田地块6号', location: '园区B区·北侧', area: 120, soil: '黏土', crop: '小麦', period: '2025-10-15 ~ 2026-06-15', status: '种植中' }
-])
+// 统计卡片实时计算：地块数 / 总面积 / 在种地块数，随地块档案增删改同步刷新
+const stats = computed(() => {
+  const total = list.value.length
+  const area = list.value.reduce((sum, p) => sum + (Number(p.area) || 0), 0)
+  const planting = list.value.filter(p => p.status === '种植中').length
+  return { total, area: Math.round(area * 10) / 10, planting }
+})
 
 const filteredList = computed(() => {
   return list.value.filter(item => {

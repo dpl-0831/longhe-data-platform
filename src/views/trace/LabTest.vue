@@ -29,7 +29,7 @@
           <el-button type="primary" @click="recordVisible = true">+ 录入检测结果</el-button>
         </div>
       </template>
-      <el-table :data="filteredList" border stripe>
+      <el-table :data="pagedList" border stripe>
         <el-table-column prop="batchNo" label="批次号" width="160" />
         <el-table-column prop="item" label="检测项目" min-width="140" />
         <el-table-column label="检测结果" width="90">
@@ -47,20 +47,28 @@
           </template>
         </el-table-column>
       </el-table>
-      <el-pagination class="pager" layout="total, prev, pager, next" :total="filteredList.length" :page-size="10" background />
+      <el-pagination
+        class="pager"
+        layout="total, prev, pager, next"
+        :total="filteredList.length"
+        :page-size="pageSize"
+        :current-page="page"
+        @current-change="handlePageChange"
+        background
+      />
     </el-card>
 
     <el-dialog v-model="recordVisible" title="录入检测结果" width="520px">
-      <el-form :model="recordForm" label-width="90px">
-        <el-form-item label="批次号">
+      <el-form ref="recordFormRef" :model="recordForm" :rules="recordRules" label-width="90px">
+        <el-form-item label="批次号" prop="batchNo">
           <el-select v-model="recordForm.batchNo" style="width: 100%">
             <el-option v-for="b in batches" :key="b" :label="b" :value="b" />
           </el-select>
         </el-form-item>
-        <el-form-item label="检测项目"><el-input v-model="recordForm.item" /></el-form-item>
-        <el-form-item label="检测值"><el-input v-model="recordForm.value" /></el-form-item>
-        <el-form-item label="限量标准"><el-input v-model="recordForm.standard" /></el-form-item>
-        <el-form-item label="检测结果">
+        <el-form-item label="检测项目" prop="item"><el-input v-model="recordForm.item" /></el-form-item>
+        <el-form-item label="检测值" prop="value"><el-input v-model="recordForm.value" placeholder="如 0.02 mg/kg" /></el-form-item>
+        <el-form-item label="限量标准" prop="standard"><el-input v-model="recordForm.standard" /></el-form-item>
+        <el-form-item label="检测结果" prop="result">
           <el-radio-group v-model="recordForm.result">
             <el-radio label="合格">合格</el-radio>
             <el-radio label="不合格">不合格</el-radio>
@@ -83,8 +91,10 @@
 <script setup>
 import { ref, reactive, computed } from 'vue'
 import { ElMessage } from 'element-plus'
+import { batchNoList, mockBatches } from '@/mock/batchData'
 
-const batches = ['PC-20260505-001', 'PC-20260520-002', 'PC-20260601-003', 'PC-20260515-004']
+// 批次号下拉：由批次单源派生，勿在页内硬编码
+const batches = batchNoList
 const query = reactive({ keyword: '', result: '' })
 
 const list = ref([
@@ -99,20 +109,63 @@ const filteredList = computed(() => list.value.filter(item =>
   (!query.result || item.result === query.result)
 ))
 
-const recordVisible = ref(false)
-const recordForm = reactive({ batchNo: '', item: '有机磷类农药残留', value: '', standard: '≤0.5 mg/kg', result: '合格' })
+// 真分页：computed + slice，避免分页控件只做摆设
+const page = ref(1)
+const pageSize = 10
+const pagedList = computed(() =>
+  filteredList.value.slice((page.value - 1) * pageSize, page.value * pageSize)
+)
 
-const saveRecord = () => {
-  if (!recordForm.batchNo) {
-    ElMessage.warning('请选择批次')
-    return
-  }
-  list.value.unshift({ id: Date.now(), date: new Date().toISOString().slice(0, 10), tester: '质监科', ...recordForm })
-  ElMessage.success('检测结果已录入')
-  recordVisible.value = false
+const handlePageChange = val => {
+  page.value = val
 }
 
-const handleSearch = () => {}
+const handleSearch = () => {
+  page.value = 1
+}
+
+const recordVisible = ref(false)
+const recordFormRef = ref()
+const recordForm = reactive({ batchNo: '', item: '有机磷类农药残留', value: '', standard: '≤0.5 mg/kg', result: '合格' })
+
+// 必填项校验：批次号 / 检测项目 / 检测值 / 限量标准
+const recordRules = {
+  batchNo: [{ required: true, message: '请选择批次', trigger: 'change' }],
+  item: [{ required: true, message: '请输入检测项目', trigger: 'blur' }],
+  value: [{ required: true, message: '请输入检测值', trigger: 'blur' }],
+  standard: [{ required: true, message: '请输入限量标准', trigger: 'blur' }]
+}
+
+const saveRecord = () => {
+  recordFormRef.value.validate(valid => {
+    if (!valid) return
+    // 校验批次存在后，除记录列表外同步写回批次单源（lab 状态 + labRecord 明细）
+    const idx = mockBatches.findIndex(b => b.batchNo === recordForm.batchNo)
+    if (idx === -1) {
+      ElMessage.error('批次不存在，保存失败')
+      return
+    }
+    const record = {
+      id: Date.now(),
+      date: new Date().toISOString().slice(0, 10),
+      tester: '质监科',
+      ...recordForm
+    }
+    list.value.unshift(record)
+    const batch = mockBatches[idx]
+    batch.lab = '已检测'
+    batch.labRecord = {
+      item: recordForm.item,
+      result: recordForm.result,
+      value: recordForm.value,
+      standard: recordForm.standard,
+      tester: record.tester,
+      date: record.date
+    }
+    ElMessage.success('检测结果已录入')
+    recordVisible.value = false
+  })
+}
 </script>
 
 <style scoped>

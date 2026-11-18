@@ -79,18 +79,12 @@
 <script setup>
 import { ref, reactive, computed } from 'vue'
 import { ElMessage } from 'element-plus'
+import { mockMaterials, mockInventoryRecords } from '@/mock/inventoryData'
 
 const formRef = ref()
 
-// 库存数据（与库存列表页同源）
-const materials = ref([
-  { name: '番茄种子', stock: 120, unit: '袋', threshold: 30 },
-  { name: '复合肥', stock: 45, unit: '袋', threshold: 50 },
-  { name: '尿素', stock: 80, unit: '袋', threshold: 20 },
-  { name: '吡虫啉', stock: 12, unit: '瓶', threshold: 10 },
-  { name: '多菌灵', stock: 6, unit: '袋', threshold: 15 },
-  { name: '黑色地膜', stock: 30, unit: '卷', threshold: 8 }
-])
+// 库存数据：与库存列表页同源（同一份数组，扣减/增加两边同步可见）
+const materials = ref(mockMaterials)
 
 const form = reactive({ type: '入库', material: '', qty: 1, party: '', operator: '', time: '', remark: '' })
 
@@ -99,11 +93,8 @@ const currentStock = computed(() => (current.value ? current.value.stock : null)
 const currentUnit = computed(() => (current.value ? current.value.unit : ''))
 const currentThreshold = computed(() => (current.value ? current.value.threshold : 0))
 
-const records = ref([
-  { time: '2026-05-20 09:00', type: '出库', material: '吡虫啉', qty: 5, party: '王工人', operator: '刘念' },
-  { time: '2026-05-15 14:30', type: '入库', material: '复合肥', qty: 30, party: '农资商贸公司', operator: '戴佩利' },
-  { time: '2026-05-10 10:00', type: '出库', material: '尿素', qty: 10, party: '张农户', operator: '刘念' }
-])
+// 出入库流水：单源，页面离开再返回不丢新登记记录
+const records = ref(mockInventoryRecords)
 
 const rules = {
   type: [{ required: true, message: '请选择类型', trigger: 'change' }],

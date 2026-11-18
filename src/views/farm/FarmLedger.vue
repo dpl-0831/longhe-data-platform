@@ -60,8 +60,6 @@
 <script setup>
 import { ref, reactive, computed } from 'vue'
 
-const parcels = ['一号温室大棚', '二号温室大棚', '大田地块3号', '草莓育苗棚']
-
 const query = reactive({ parcel: '', range: [] })
 
 const list = ref([
@@ -71,7 +69,19 @@ const list = ref([
   { id: 4, time: '2026-04-12 10:20', type: '农事作业', typeColor: 'primary', parcel: '二号温室大棚', code: 'LS-20260412-004', content: '黄瓜吊蔓整枝作业完成。', operator: '赵工人', photo: true, hash: '0xc2d4...0f77' }
 ])
 
-const filteredList = computed(() => list.value.filter(item => !query.parcel || item.parcel === query.parcel))
+/** 地块筛选项由台账数据去重派生，保持单一来源 */
+const parcels = [...new Set(list.value.map(item => item.parcel))]
+
+/** 筛选真实生效：地块 + 日期区间（time 前 10 位为 YYYY-MM-DD），空条件返回全部 */
+const filteredList = computed(() => list.value.filter(item => {
+  if (query.parcel && item.parcel !== query.parcel) return false
+  if (Array.isArray(query.range) && query.range.length === 2) {
+    const day = item.time.slice(0, 10)
+    if (query.range[0] && day < query.range[0]) return false
+    if (query.range[1] && day > query.range[1]) return false
+  }
+  return true
+}))
 
 const handleSearch = () => {}
 </script>

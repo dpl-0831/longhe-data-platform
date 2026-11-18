@@ -9,8 +9,9 @@
  * 说明：当前角色的权限节点以半选/全选状态回显，保存时模拟接口请求。
  */
 import { computed, nextTick, ref, watch } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Edit, Delete, Check } from '@element-plus/icons-vue'
+import { mockUsers } from '@/mock/userData'
 
 /* ========== 1. 权限树数据（系统菜单权限） ========== */
 const menuTree = [
@@ -70,12 +71,12 @@ const menuTree = [
 ]
 
 /* ========== 2. Mock 角色数据 ========== */
+/** 成员数量不在此硬编码：统一由下方 getRoleUserCount 按共享用户数据实时统计 */
 const roleList = ref([
   {
     id: 'r1',
     name: '超级管理员',
     description: '拥有系统全部权限，不可删除',
-    count: 1,
     fixed: true,
     perms: [
       'dashboard', 'dashboard:overview',
@@ -91,7 +92,6 @@ const roleList = ref([
     id: 'r2',
     name: '园区主管',
     description: '负责园区整体运营与数据分析',
-    count: 3,
     fixed: false,
     perms: [
       'dashboard', 'dashboard:overview',
@@ -106,7 +106,6 @@ const roleList = ref([
     id: 'r3',
     name: '技术员',
     description: '负责设备维护与故障处理',
-    count: 6,
     fixed: false,
     perms: [
       'device', 'device:list', 'device:detail', 'device:control',
@@ -119,11 +118,18 @@ const roleList = ref([
     id: 'r4',
     name: '普通农户',
     description: '查看农事任务与基础数据',
-    count: 24,
     fixed: false,
     perms: ['dashboard', 'dashboard:overview', 'farm', 'farm:task', 'farm:record']
   }
 ])
+
+/* ========== 2.1 角色成员数（单源统计，口径与用户管理页一致） ========== */
+/** 与用户管理页共享的用户数据（src/mock/userData.js），ref 包装后对 splice/push 变更保持响应式 */
+const userRef = ref(mockUsers)
+
+/** 统计某角色的用户数：直接按共享用户数据的 roles 字段过滤统计 */
+const getRoleUserCount = (roleName) =>
+  userRef.value.filter((user) => user.roles.includes(roleName)).length
 
 /* ========== 3. 角色选中与权限回显 ========== */
 /** 当前选中的角色 id */
@@ -132,6 +138,14 @@ const currentRoleId = ref('r1')
 /** 权限树引用与已选节点 */
 const treeRef = ref(null)
 const checkedKeys = ref([])
+
+/** 已勾选权限节点数（响应式统计：勾选/回显时通过 syncCheckedCount 同步） */
+const checkedCount = ref(0)
+
+/** 同步已勾选数量（el-tree 勾选事件与程序化回显统一走这里） */
+const syncCheckedCount = () => {
+  checkedCount.value = treeRef.value?.getCheckedKeys()?.length || 0
+}
 
 /** 当前角色 */
 const currentRole = computed(
@@ -156,6 +170,7 @@ const applyRolePerms = async (role) => {
 
   await nextTick()
   treeRef.value?.setCheckedKeys(checkedKeys.value)
+  syncCheckedCount()
 }
 
 // 切换角色时重新回显权限
@@ -211,27 +226,47 @@ const openRoleDialog = (mode, role) => {
   }
 }
 
+/** 保存角色：新增/编辑（含角色名唯一性查重与防双击） */
+const roleSaving = ref(false)
 const handleSaveRole = () => {
+  if (roleSaving.value) return
   formRef.value?.validate((valid) => {
     if (!valid) return
 
-    if (dialogMode.value === 'add') {
-      roleList.value.push({
-        id: `r${Date.now()}`,
-        name: roleForm.value.name,
-        description: roleForm.value.description,
-        count: 0,
-        fixed: false,
-        perms: []
-      })
-      ElMessage.success('角色创建成功')
-    } else {
-      const target = roleList.value.find((role) => role.id === editingRoleId.value)
-      if (target) Object.assign(target, roleForm.value)
-      ElMessage.success('角色已更新')
+    // 角色名唯一性：新增全量比对，编辑时排除自身
+    const dup = roleList.value.some(
+      (r) => r.name === roleForm.value.name && r.id !== editingRoleId.value
+    )
+    if (dup) {
+      ElMessage.error('角色名称已存在')
+      return
     }
 
-    dialogVisible.value = false
+    roleSaving.value = true
+    try {
+      if (dialogMode.value === 'add') {
+        roleList.value.push({
+          id: `r${Date.now()}`,
+          name: roleForm.value.name,
+          description: roleForm.value.description,
+          fixed: false,
+          perms: []
+        })
+        ElMessage.success('角色创建成功')
+      } else {
+        const idx = roleList.value.findIndex((role) => role.id === editingRoleId.value)
+        if (idx === -1) {
+          ElMessage.error('角色不存在，保存失败')
+          return
+        }
+        Object.assign(roleList.value[idx], roleForm.value)
+        ElMessage.success('角色已更新')
+      }
+
+      dialogVisible.value = false
+    } finally {
+      roleSaving.value = false
+    }
   })
 }
 
@@ -240,11 +275,19 @@ const handleDeleteRole = (role) => {
     ElMessage.warning('该角色不可删除')
     return
   }
-  roleList.value = roleList.value.filter((r) => r.id !== role.id)
-  if (currentRoleId.value === role.id) {
-    currentRoleId.value = roleList.value[0]?.id || ''
-  }
-  ElMessage.success('角色已删除')
+  ElMessageBox.confirm(`确定删除角色「${role.name}」吗？删除后不可恢复。`, '删除确认', {
+    confirmButtonText: '删除',
+    cancelButtonText: '取消',
+    type: 'warning'
+  })
+    .then(() => {
+      roleList.value = roleList.value.filter((r) => r.id !== role.id)
+      if (currentRoleId.value === role.id) {
+        currentRoleId.value = roleList.value[0]?.id || ''
+      }
+      ElMessage.success('角色已删除')
+    })
+    .catch(() => {})
 }
 </script>
 
@@ -270,7 +313,7 @@ const handleDeleteRole = (role) => {
           <div class="role-main">
             <div class="role-title-row">
               <span class="role-name">{{ role.name }}</span>
-              <span class="role-count">{{ role.count }} 人</span>
+              <span class="role-count">{{ getRoleUserCount(role.name) }} 人</span>
             </div>
             <p class="role-desc">{{ role.description }}</p>
           </div>
@@ -295,7 +338,7 @@ const handleDeleteRole = (role) => {
           <p class="panel-subtitle">当前角色：{{ currentRole?.name }}</p>
         </div>
         <span class="perm-count">
-          已选 {{ treeRef?.getCheckedKeys()?.length || 0 }} 项
+          已选 {{ checkedCount }} 项
         </span>
       </div>
 
@@ -310,6 +353,7 @@ const handleDeleteRole = (role) => {
           default-expand-all
           :props="{ label: 'label', children: 'children' }"
           :expand-on-click-node="false"
+          @check="syncCheckedCount"
         />
       </div>
 
@@ -353,7 +397,7 @@ const handleDeleteRole = (role) => {
 
       <template #footer>
         <el-button class="cancel-btn" @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="handleSaveRole">保存</el-button>
+        <el-button type="primary" :loading="roleSaving" @click="handleSaveRole">保存</el-button>
       </template>
     </el-dialog>
   </div>

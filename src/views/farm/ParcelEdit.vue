@@ -90,6 +90,7 @@
 import { ref, reactive, computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import { mockParcels, getParcelById, nextParcelId, nextParcelCode } from '@/mock/parcelData'
 
 const router = useRouter()
 const route = useRoute()
@@ -100,15 +101,28 @@ const isEdit = computed(() => !!route.query.id)
 const soils = ['壤土', '沙壤土', '黏土', '红壤', '基质']
 const crops = ['水稻', '小麦', '番茄', '黄瓜', '草莓', '玉米', '柑橘']
 
-// 模拟回显数据（编辑时）
-const mockDetail = {
-  name: '一号温室大棚', code: 'DK-001', area: 12.5, soil: '壤土', crop: '番茄',
-  location: '园区A区·东侧', owner: '刘念', period: ['2026-03-01', '2026-07-31'], remark: ''
-}
+// 编辑模式：按路由 id 从共享数据源回填；未命中时置空并由下方提示拦截保存
+const editingParcel = isEdit.value ? getParcelById(route.query.id) : null
 
-const form = reactive(isEdit.value ? { ...mockDetail } : {
-  name: '', code: 'DK-007', area: 10, soil: '壤土', crop: '', location: '', owner: '', period: [], remark: ''
-})
+const form = reactive(
+  editingParcel
+    ? {
+        id: editingParcel.id,
+        name: editingParcel.name,
+        code: editingParcel.code,
+        area: editingParcel.area,
+        soil: editingParcel.soil,
+        crop: editingParcel.crop,
+        location: editingParcel.location,
+        owner: editingParcel.owner,
+        period: [editingParcel.periodStart, editingParcel.periodEnd || null],
+        remark: editingParcel.remark
+      }
+    : {
+        name: '', code: nextParcelCode(), area: 10, soil: '壤土', crop: '',
+        location: '', owner: '', period: [], remark: ''
+      }
+)
 
 const nutrients = ref([
   { label: '氮(N)', value: '中等' },
@@ -126,11 +140,44 @@ const rules = {
 }
 
 const handleSave = () => {
+  // 编辑模式：目标地块必须存在，否则报错（杜绝假成功）
+  if (isEdit.value && !editingParcel) {
+    ElMessage.error('地块不存在，保存失败')
+    return
+  }
   formRef.value.validate(valid => {
-    if (valid) {
-      ElMessage.success(isEdit.value ? '编辑成功' : '新增成功')
-      router.push('/farm/parcels')
+    if (!valid) return
+
+    const payload = {
+      name: form.name,
+      area: form.area,
+      soil: form.soil,
+      crop: form.crop,
+      location: form.location,
+      owner: form.owner,
+      periodStart: form.period?.[0] || '',
+      periodEnd: form.period?.[1] || '',
+      remark: form.remark
     }
+
+    if (isEdit.value) {
+      const idx = mockParcels.findIndex(p => p.id === editingParcel.id)
+      if (idx === -1) {
+        ElMessage.error('地块不存在，保存失败')
+        return
+      }
+      Object.assign(mockParcels[idx], payload)
+      ElMessage.success('编辑成功')
+    } else {
+      mockParcels.push({
+        id: nextParcelId(),
+        code: form.code,
+        status: payload.periodStart ? '种植中' : '休耕',
+        ...payload
+      })
+      ElMessage.success('新增成功')
+    }
+    router.push('/farm/parcels')
   })
 }
 </script>

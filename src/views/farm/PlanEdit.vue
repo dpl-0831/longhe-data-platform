@@ -75,6 +75,7 @@
 import { ref, reactive, computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import { mockPlans, getPlanById, nextPlanId } from '@/mock/planData'
 
 const router = useRouter()
 const route = useRoute()
@@ -85,9 +86,26 @@ const types = ['播种', '施肥', '打药', '除草', '采收']
 const parcels = ['一号温室大棚', '二号温室大棚', '大田地块3号', '草莓育苗棚']
 const crops = ['番茄', '黄瓜', '草莓', '水稻', '小麦', '柑橘']
 
-const form = reactive({
-  name: '', type: '', parcel: '', crop: '', material: '', time: '', owner: '', frequency: '单次', remark: ''
-})
+// 编辑模式：按路由 id 从共享数据源回填（修复编辑无回填缺陷）
+const editingPlan = isEdit.value ? getPlanById(route.query.id) : null
+
+const form = reactive(
+  editingPlan
+    ? {
+        name: editingPlan.name,
+        type: editingPlan.type,
+        parcel: editingPlan.parcel,
+        crop: editingPlan.crop,
+        material: editingPlan.material,
+        time: editingPlan.time,
+        owner: editingPlan.owner,
+        frequency: editingPlan.frequency,
+        remark: editingPlan.remark
+      }
+    : {
+        name: '', type: '', parcel: '', crop: '', material: '', time: '', owner: '', frequency: '单次', remark: ''
+      }
+)
 
 const rules = {
   name: [{ required: true, message: '请输入计划名称', trigger: 'blur' }],
@@ -98,11 +116,29 @@ const rules = {
 }
 
 const handleSave = () => {
+  // 编辑模式：目标计划必须存在，否则报错（杜绝假成功）
+  if (isEdit.value && !editingPlan) {
+    ElMessage.error('计划不存在，保存失败')
+    return
+  }
   formRef.value.validate(valid => {
-    if (valid) {
-      ElMessage.success(isEdit.value ? '保存成功' : '创建成功')
-      router.push('/farm/plans')
+    if (!valid) return
+
+    const payload = { ...form }
+
+    if (isEdit.value) {
+      const idx = mockPlans.findIndex(p => p.id === editingPlan.id)
+      if (idx === -1) {
+        ElMessage.error('计划不存在，保存失败')
+        return
+      }
+      Object.assign(mockPlans[idx], payload)
+      ElMessage.success('保存成功')
+    } else {
+      mockPlans.push({ id: nextPlanId(), status: '待执行', ...payload })
+      ElMessage.success('创建成功')
     }
+    router.push('/farm/plans')
   })
 }
 </script>

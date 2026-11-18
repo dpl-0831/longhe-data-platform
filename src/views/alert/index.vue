@@ -3,21 +3,31 @@
  * 告警中心（src/views/alert/index.vue）
  *
  * 页面结构：
- * 1. 顶部：状态切换（全部 / 未处理 / 已处理）+ 配置规则、导出数据按钮；
- * 2. 主体：告警列表卡片（设备名搜索、日期范围、级别筛选 + 表格）；
+ * 1. 顶部：状态切换（全部 / 未处理 / 处理中 / 已归档）+ 配置规则、导出数据按钮；
+ * 2. 主体：告警列表卡片（设备名搜索、日期范围、级别筛选 + 分页表格）；
  * 3. 处理告警弹窗（只读信息 + 处理意见 / 处理结果）；
  * 4. 配置告警规则弹窗。
  */
 import { computed, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Search, Setting, Download } from '@element-plus/icons-vue'
+import {
+  mockAlerts,
+  mockAlertRules,
+  RULE_METRICS,
+  ALERT_LEVELS,
+  ALERT_STATUS,
+  ALERT_RESULTS,
+  nextAlertRuleId,
+  settleStep
+} from '@/mock/alertData'
 
 /* ========== 1. 字典配置 ========== */
-/** 告警级别：文案 + 标签样式类 */
+/** 告警级别 → 标签样式类（数据单源为中文等级，样式类映射仅在此维护） */
 const levelMap = {
-  urgent: { text: '紧急', className: 'level-tag--urgent' },
-  serious: { text: '严重', className: 'level-tag--serious' },
-  normal: { text: '一般', className: 'level-tag--normal' }
+  一般: { className: 'level-tag--normal' },
+  严重: { className: 'level-tag--serious' },
+  紧急: { className: 'level-tag--urgent' }
 }
 
 /** 设备下拉选项（处理规则弹窗使用） */
@@ -29,117 +39,25 @@ const deviceOptions = [
   '视频监控球机'
 ]
 
-/** 处理结果选项 */
-const resultOptions = ['已解决', '误报', '需现场维修']
+/** 处理结果选项（字典单源） */
+const resultOptions = ALERT_RESULTS
 
 /* ========== 2. Mock 告警数据 ========== */
-const alarmList = ref([
-  {
-    id: 'ALM-20261102-01',
-    content: '1 号大棚温度过高',
-    device: '1 号大棚温湿度传感器',
-    level: 'urgent',
-    time: '2026-11-02 10:24:18',
-    handled: false,
-    abnormalValue: '温度 38.2℃（阈值 35℃）',
-    opinion: '',
-    result: ''
-  },
-  {
-    id: 'ALM-20261102-02',
-    content: '2 号大棚土壤过干',
-    device: '2 号大棚水温湿度传感器',
-    level: 'serious',
-    time: '2026-11-02 09:46:05',
-    handled: false,
-    abnormalValue: '湿度 28%（阈值 40%）',
-    opinion: '',
-    result: ''
-  },
-  {
-    id: 'ALM-20261102-03',
-    content: '3 号大棚 CO₂ 浓度异常',
-    device: '3 号大棚气体传感器',
-    level: 'normal',
-    time: '2026-11-02 09:12:33',
-    handled: false,
-    abnormalValue: 'CO₂ 320ppm（阈值 250ppm）',
-    opinion: '',
-    result: ''
-  },
-  {
-    id: 'ALM-20261102-04',
-    content: '试验田灌溉设备离线',
-    device: '试验田灌溉控制器',
-    level: 'urgent',
-    time: '2026-11-02 08:58:47',
-    handled: true,
-    abnormalValue: '设备离线 32 分钟',
-    opinion: '已重启网关，设备恢复连接',
-    result: '已解决'
-  },
-  {
-    id: 'ALM-20261101-01',
-    content: '2 号大棚夜间湿度偏低',
-    device: '2 号大棚水温湿度传感器',
-    level: 'serious',
-    time: '2026-11-01 23:10:12',
-    handled: true,
-    abnormalValue: '湿度 42%（阈值 50%）',
-    opinion: '已调整加湿器启动阈值',
-    result: '已解决'
-  },
-  {
-    id: 'ALM-20261101-02',
-    content: '1 号大棚光照不足',
-    device: '1 号大棚温湿度传感器',
-    level: 'normal',
-    time: '2026-11-01 16:20:08',
-    handled: true,
-    abnormalValue: '光照 3200lux（阈值 5000lux）',
-    opinion: '传感器被遮挡，现场已清理',
-    result: '误报'
-  },
-  {
-    id: 'ALM-20261101-03',
-    content: '3 号大棚温度骤降',
-    device: '3 号大棚气体传感器',
-    level: 'serious',
-    time: '2026-11-01 14:05:26',
-    handled: false,
-    abnormalValue: '温度 12.4℃（阈值 15℃）',
-    opinion: '',
-    result: ''
-  },
-  {
-    id: 'ALM-20261101-04',
-    content: '视频监控设备心跳丢失',
-    device: '视频监控球机',
-    level: 'normal',
-    time: '2026-11-01 11:32:19',
-    handled: true,
-    abnormalValue: '心跳超时 90 秒',
-    opinion: '安排运维人员现场检修',
-    result: '需现场维修'
-  }
-])
+// 与告警列表/详情页共用同一份 mockAlerts：处理、归档写回共享数组，各页同步可见
+const alarmList = ref(mockAlerts)
 
 /* ========== 3. 状态切换 + 筛选 ========== */
-/** 当前状态页签：all / pending / handled */
+/** 当前状态页签：all / 未处理 / 处理中 / 已归档 */
 const activeTab = ref('all')
 
+/** 页签：全部 + 三种处理状态（字典单源） */
 const tabs = computed(() => [
   { label: '全部告警', value: 'all', count: alarmList.value.length },
-  {
-    label: '未处理',
-    value: 'pending',
-    count: alarmList.value.filter((item) => !item.handled).length
-  },
-  {
-    label: '已处理',
-    value: 'handled',
-    count: alarmList.value.filter((item) => item.handled).length
-  }
+  ...ALERT_STATUS.map((s) => ({
+    label: s,
+    value: s,
+    count: alarmList.value.filter((item) => item.status === s).length
+  }))
 ])
 
 /** 工具栏查询条件 */
@@ -152,11 +70,8 @@ const query = reactive({
 /** 表格展示数据：页签 + 设备名 + 日期范围 + 级别 */
 const filteredAlarms = computed(() => {
   return alarmList.value.filter((item) => {
-    // 页签
-    const matchTab =
-      activeTab.value === 'all' ||
-      (activeTab.value === 'pending' && !item.handled) ||
-      (activeTab.value === 'handled' && item.handled)
+    // 页签（按处理状态匹配）
+    const matchTab = activeTab.value === 'all' || item.status === activeTab.value
 
     // 设备名搜索
     const keyword = query.keyword.trim().toLowerCase()
@@ -176,14 +91,19 @@ const filteredAlarms = computed(() => {
   })
 })
 
+/** 分页展示：computed + slice，避免整表渲染 */
+const PAGE_SIZE = 10
+const currentPage = ref(1)
+const pagedAlarms = computed(() =>
+  filteredAlarms.value.slice((currentPage.value - 1) * PAGE_SIZE, currentPage.value * PAGE_SIZE)
+)
+
 /* ========== 4. 处理告警弹窗 ========== */
 const processVisible = ref(false)
 /** 弹窗模式：process 处理 / view 查看详情 */
 const dialogMode = ref('process')
 /** 当前操作的告警对象 */
 const currentAlarm = ref(null)
-/** 提交 Loading */
-const submitting = ref(false)
 
 const processFormRef = ref(null)
 const processForm = reactive({
@@ -214,23 +134,32 @@ const openDetail = (row) => {
   processVisible.value = true
 }
 
-/** 提交处理：模拟 1 秒请求，成功后更新该条数据状态 */
+/** 提交处理：findIndex 写回共享数组，即时反馈（无假延时） */
 const handleProcessSubmit = () => {
   processFormRef.value?.validate((valid) => {
     if (!valid) return
 
-    submitting.value = true
-    setTimeout(() => {
-      const target = alarmList.value.find((item) => item.id === currentAlarm.value.id)
-      if (target) {
-        target.handled = true
-        target.opinion = processForm.opinion
-        target.result = processForm.result
-      }
-      submitting.value = false
-      processVisible.value = false
-      ElMessage.success('告警已处理')
-    }, 1000)
+    const idx = alarmList.value.findIndex((item) => item.id === currentAlarm.value.id)
+    if (idx === -1) {
+      ElMessage.error('告警不存在，处理失败')
+      return
+    }
+    const target = alarmList.value[idx]
+    Object.assign(target, {
+      status: '已归档',
+      claimBy: target.claimBy || '当前用户',
+      opinion: processForm.opinion,
+      result: processForm.result,
+      read: true
+    })
+    settleStep(target, `${target.claimBy}已提交处理意见`)
+    target.steps.push({
+      text: `归档闭环（${processForm.result}）`,
+      time: new Date().toLocaleString(),
+      done: true
+    })
+    processVisible.value = false
+    ElMessage.success('告警已处理归档')
   })
 }
 
@@ -238,15 +167,20 @@ const handleProcessSubmit = () => {
 const ruleVisible = ref(false)
 const ruleFormRef = ref(null)
 
+/** 环境指标选项（快速配置排除设备离线/库存余量类指标） */
+const envMetrics = RULE_METRICS.filter((m) => !['设备离线', '库存余量'].includes(m.value))
+
 const ruleForm = reactive({
+  name: '',
   device: '',
-  metric: 'temperature',
-  operator: 'gt',
+  metric: '空气温度',
+  operator: '>=',
   threshold: null,
-  level: 'serious'
+  level: '严重'
 })
 
 const ruleRules = {
+  name: [{ required: true, message: '请输入规则名称', trigger: 'blur' }],
   device: [{ required: true, message: '请选择设备', trigger: 'change' }],
   threshold: [{ required: true, message: '请输入阈值', trigger: 'change' }],
   level: [{ required: true, message: '请选择告警级别', trigger: 'change' }]
@@ -254,16 +188,26 @@ const ruleRules = {
 
 /** 打开规则弹窗 */
 const openRuleDialog = () => {
+  ruleForm.name = ''
   ruleVisible.value = true
   ruleFormRef.value?.clearValidate()
 }
 
-/** 保存规则（演示：仅提示成功） */
+/** 保存规则：push 写回 mockAlertRules（与告警规则页同源） */
 const handleSaveRule = () => {
   ruleFormRef.value?.validate((valid) => {
     if (!valid) return
+    const unit = (RULE_METRICS.find((m) => m.value === ruleForm.metric) || {}).unit || ''
+    mockAlertRules.push({
+      id: nextAlertRuleId(),
+      name: ruleForm.name,
+      level: ruleForm.level,
+      logic: '且',
+      enabled: true,
+      conditions: [{ metric: ruleForm.metric, op: ruleForm.operator, value: ruleForm.threshold, unit }]
+    })
     ruleVisible.value = false
-    ElMessage.success('告警规则保存成功')
+    ElMessage.success('告警规则已保存，可在「告警规则」页查看')
   })
 }
 
@@ -272,9 +216,9 @@ const handleExport = () => {
   const rows = filteredAlarms.value.map((item) => [
     item.content,
     item.device,
-    levelMap[item.level].text,
+    item.level,
     item.time,
-    item.handled ? '已处理' : '未处理'
+    item.status
   ])
 
   const csv = '\uFEFF' + [
@@ -351,14 +295,12 @@ const handleExport = () => {
           placeholder="全部级别"
           clearable
         >
-          <el-option label="一般" value="normal" />
-          <el-option label="严重" value="serious" />
-          <el-option label="紧急" value="urgent" />
+          <el-option v-for="l in ALERT_LEVELS" :key="l" :label="l" :value="l" />
         </el-select>
       </div>
 
       <!-- 告警表格 -->
-      <el-table :data="filteredAlarms" stripe class="alert-table">
+      <el-table :data="pagedAlarms" stripe class="alert-table">
         <el-table-column prop="content" label="告警内容" min-width="200" />
         <el-table-column prop="device" label="所属设备" min-width="180" />
 
@@ -366,10 +308,10 @@ const handleExport = () => {
           <template #default="{ row }">
             <el-tag
               class="level-tag"
-              :class="levelMap[row.level].className"
+              :class="levelMap[row.level]?.className"
               effect="plain"
             >
-              {{ levelMap[row.level].text }}
+              {{ row.level }}
             </el-tag>
           </template>
         </el-table-column>
@@ -380,10 +322,10 @@ const handleExport = () => {
           <template #default="{ row }">
             <span
               class="status-text"
-              :class="row.handled ? 'is-handled' : 'is-pending'"
+              :class="row.status === '未处理' ? 'is-pending' : row.status === '处理中' ? 'is-processing' : 'is-handled'"
             >
               <span class="status-dot"></span>
-              {{ row.handled ? '已处理' : '未处理' }}
+              {{ row.status }}
             </span>
           </template>
         </el-table-column>
@@ -391,7 +333,7 @@ const handleExport = () => {
         <el-table-column label="操作" min-width="120" fixed="right">
           <template #default="{ row }">
             <el-button
-              v-if="!row.handled"
+              v-if="row.status !== '已归档'"
               link
               class="action-btn"
               @click="openProcess(row)"
@@ -404,6 +346,15 @@ const handleExport = () => {
           </template>
         </el-table-column>
       </el-table>
+
+      <el-pagination
+        class="pager"
+        layout="total, prev, pager, next"
+        :total="filteredAlarms.length"
+        :page-size="PAGE_SIZE"
+        v-model:current-page="currentPage"
+        background
+      />
     </el-card>
 
     <!-- ==================== 3. 处理告警 / 告警详情弹窗 ==================== -->
@@ -479,7 +430,6 @@ const handleExport = () => {
         <el-button
           v-if="dialogMode === 'process'"
           type="primary"
-          :loading="submitting"
           @click="handleProcessSubmit"
         >
           提交
@@ -502,6 +452,10 @@ const handleExport = () => {
         label-position="top"
         class="dialog-form"
       >
+        <el-form-item label="规则名称" prop="name">
+          <el-input v-model="ruleForm.name" placeholder="如：二号棚高温报警" />
+        </el-form-item>
+
         <el-form-item label="选择设备" prop="device">
           <el-select v-model="ruleForm.device" placeholder="请选择设备">
             <el-option
@@ -516,15 +470,19 @@ const handleExport = () => {
         <div class="form-grid">
           <el-form-item label="选择指标" prop="metric">
             <el-select v-model="ruleForm.metric">
-              <el-option label="温度" value="temperature" />
-              <el-option label="湿度" value="humidity" />
+              <el-option
+                v-for="m in envMetrics"
+                :key="m.value"
+                :label="m.label"
+                :value="m.value"
+              />
             </el-select>
           </el-form-item>
 
           <el-form-item label="选择条件" prop="operator">
             <el-select v-model="ruleForm.operator">
-              <el-option label="大于" value="gt" />
-              <el-option label="小于" value="lt" />
+              <el-option label="大于" value=">=" />
+              <el-option label="小于" value="<=" />
             </el-select>
           </el-form-item>
         </div>
@@ -543,9 +501,7 @@ const handleExport = () => {
 
           <el-form-item label="告警级别" prop="level">
             <el-select v-model="ruleForm.level">
-              <el-option label="一般" value="normal" />
-              <el-option label="严重" value="serious" />
-              <el-option label="紧急" value="urgent" />
+              <el-option v-for="l in ALERT_LEVELS" :key="l" :label="l" :value="l" />
             </el-select>
           </el-form-item>
         </div>
@@ -777,6 +733,14 @@ const handleExport = () => {
     }
   }
 
+  &.is-processing {
+    color: #b45309;
+
+    .status-dot {
+      background-color: #f59e0b;
+    }
+  }
+
   &.is-handled {
     color: #2e7d32;
 
@@ -784,6 +748,13 @@ const handleExport = () => {
       background-color: #10b981;
     }
   }
+}
+
+/* ========== 分页器 ========== */
+.pager {
+  margin-top: 16px;
+  display: flex;
+  justify-content: flex-end;
 }
 
 /* ========== 弹窗 ========== */

@@ -47,7 +47,7 @@
               <span class="plot-name">{{ p.name }}</span>
               <span class="plot-crop">{{ p.crop }}</span>
             </div>
-            <el-tag :type="p.status === '长势良好' ? 'success' : 'warning'" size="small">{{ p.status }}</el-tag>
+            <el-tag :type="p.status === '种植中' ? 'success' : 'warning'" size="small">{{ p.status }}</el-tag>
           </div>
         </el-card>
 
@@ -83,13 +83,13 @@
             <el-table-column prop="time" label="计划时间" width="110" />
             <el-table-column label="状态" width="90">
               <template #default="{ row }">
-                <el-tag :type="row.status === '已完成' ? 'success' : 'info'" size="small">{{ row.status }}</el-tag>
+                <el-tag :type="statusType(row.status)" size="small">{{ statusText(row.status) }}</el-tag>
               </template>
             </el-table-column>
             <el-table-column label="操作" width="110" fixed="right">
               <template #default="{ row }">
                 <el-button
-                  v-if="row.status !== '已完成'"
+                  v-if="row.status !== 'done'"
                   link
                   type="primary"
                   v-perm="'task:clockin'"
@@ -111,6 +111,8 @@
 import { computed, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useUserStore } from '@/store/user'
+import { mockParcels } from '@/mock/parcelData'
+import { mockTasks, TASK_STATUS_TEXT, TASK_STATUS_TYPE } from '@/mock/taskData'
 
 const userStore = useUserStore()
 const nickname = computed(() => userStore.userInfo?.nickname || '农户')
@@ -120,25 +122,49 @@ const greeting = computed(() => {
   return h < 12 ? '上午好' : h < 18 ? '下午好' : '晚上好'
 })
 
-const stats = [
-  { label: '我的地块', value: 2 },
-  { label: '待执行工单', value: 2 },
-  { label: '本月已完成', value: 16 },
-  { label: '我的告警', value: 1 }
-]
+// 工单单源：与工单派发页共用 mock/taskData.js，打卡写回后两页状态一致
+const taskList = ref(mockTasks)
 
-/** 名下地块（数据范围隔离：仅本人） */
-const plots = ref([
-  { name: '一号温室大棚', crop: '番茄', status: '长势良好' },
-  { name: '二号露天菜地', crop: '白菜', status: '需浇水' }
-])
+// 地块档案单源：与地块列表/编辑页共用同一数组
+const parcelList = ref(mockParcels)
 
-/** 仅本人的工单 */
-const myTasks = ref([
-  { code: 'GD-2026111201', name: '番茄施肥', parcel: '一号温室大棚', time: '11-12 上午', status: '进行中' },
-  { code: 'GD-2026111202', name: '白菜浇水', parcel: '二号露天菜地', time: '11-12 下午', status: '待接单' },
-  { code: 'GD-2026111103', name: '棚内巡检', parcel: '一号温室大棚', time: '11-11 上午', status: '已完成' }
-])
+/** 工单状态展示文案 / 标签颜色（枚举 → 中文） */
+const statusText = s => TASK_STATUS_TEXT[s] || s
+const statusType = s => TASK_STATUS_TYPE[s] || 'info'
+
+/** 名下地块（数据范围隔离：仅本人），作物/状态取自地块档案单源 */
+const scopePlots = userStore.userInfo?.plots || null
+const plots = computed(() => {
+  const names = scopePlots || []
+  return names.map(name => {
+    const parcel = parcelList.value.find(p => p.name === name)
+    return {
+      name,
+      crop: parcel?.crop || '未建档',
+      status: parcel?.status || '休耕'
+    }
+  })
+})
+
+/** 仅本人名下地块的工单（按计划时间倒序） */
+const myTasks = computed(() =>
+  taskList.value
+    .filter(t => !scopePlots || scopePlots.includes(t.parcel))
+    .slice()
+    .sort((a, b) => b.time.localeCompare(a.time))
+)
+
+/** 指标实时计算：地块数 / 待执行 / 本月已完成（告警数据归告警模块，此处维持静态占位） */
+const stats = computed(() => {
+  const now = new Date()
+  const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+  return [
+    { label: '我的地块', value: plots.value.length },
+    { label: '待执行工单', value: myTasks.value.filter(t => t.status !== 'done').length },
+    { label: '本月已完成', value: myTasks.value.filter(t => t.status === 'done' && String(t.actualTime || t.time).slice(0, 7) === ym).length },
+    { label: '我的告警', value: 1 }
+  ]
+})
 
 /** 农户可访问的功能入口（与路由矩阵一致） */
 const quickLinks = [
@@ -149,9 +175,21 @@ const quickLinks = [
   { path: '/alerts/list', title: '我的告警' }
 ]
 
-/** 工单打卡（农户唯一业务操作权限 task:clockin） */
+/** 工单打卡（农户唯一业务操作权限 task:clockin），状态写回共享任务数组 */
 const handleClockin = (row) => {
-  row.status = '已完成'
+  const idx = taskList.value.findIndex(t => t.id === row.id)
+  if (idx === -1) {
+    ElMessage.error('工单不存在，打卡失败')
+    return
+  }
+  const now = new Date()
+  const pad = n => String(n).padStart(2, '0')
+  const day = `${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+  Object.assign(taskList.value[idx], {
+    status: 'done',
+    actualTime: `${now.getFullYear()}-${day}`,
+    clockin: `${day} ${pad(now.getHours())}:${pad(now.getMinutes())} 打卡`
+  })
   ElMessage.success(`工单 ${row.code} 打卡成功，待主管确认`)
 }
 </script>

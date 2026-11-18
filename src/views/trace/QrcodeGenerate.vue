@@ -43,24 +43,53 @@
   </div>
 </template>
 
-<script setup>
-import { ref } from 'vue'
-import { ElMessage } from 'element-plus'
+<script>
+// 模块级：记录本会话内已生成过溯源码的批次（组件重挂载后仍保留，用于防止重复生成）
+const generatedMap = {}
+</script>
 
-const batches = ['PC-20260505-001', 'PC-20260520-002', 'PC-20260601-003', 'PC-20260515-004']
+<script setup>
+import { ref, onMounted } from 'vue'
+import { useRoute } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { batchNoList } from '@/mock/batchData'
+
+// 批次号下拉：由批次单源派生，勿在页内硬编码
+const batches = batchNoList
 const batchNo = ref('')
 const count = ref(10)
 const codes = ref([])
 
-const generate = () => {
+const route = useRoute()
+
+// 支持从批次列表页携带 ?batchNo= 进入，自动预选该批次
+onMounted(() => {
+  const no = route.query.batchNo
+  if (no && batches.includes(no)) batchNo.value = no
+})
+
+const generate = async () => {
   if (!batchNo.value) {
     ElMessage.warning('请先选择批次')
     return
+  }
+  // 防止重复生成：同一批次已生成过时需二次确认
+  if (generatedMap[batchNo.value]) {
+    try {
+      await ElMessageBox.confirm(`批次「${batchNo.value}」已生成过溯源码，是否重新生成？`, '提示', {
+        confirmButtonText: '重新生成',
+        cancelButtonText: '取消',
+        type: 'warning'
+      })
+    } catch {
+      return // 用户取消
+    }
   }
   codes.value = Array.from({ length: count.value }, (_, i) => {
     const seq = String(i + 1).padStart(4, '0')
     return `${batchNo.value}-${seq}`
   })
+  generatedMap[batchNo.value] = count.value
   ElMessage.success(`已生成 ${count.value} 个溯源码`)
 }
 
@@ -79,9 +108,91 @@ const qrMatrix = code => {
   return m
 }
 
-const downloadAll = () => ElMessage.info('已打包下载全部溯源码（ZIP）')
+/** 在 canvas 上绘制单张溯源码卡片（伪二维码 + 批次信息文本） */
+const drawCard = (canvas, code) => {
+  const ctx = canvas.getContext('2d')
+  const W = 360
+  const H = 470
+  canvas.width = W
+  canvas.height = H
+  ctx.fillStyle = '#ffffff'
+  ctx.fillRect(0, 0, W, H)
+  ctx.textAlign = 'center'
+
+  ctx.fillStyle = '#303133'
+  ctx.font = 'bold 22px sans-serif'
+  ctx.fillText('农产品溯源码', W / 2, 46)
+
+  // 绘制 7x7 伪二维码（与页面预览同一矩阵）
+  const cell = 34
+  const gap = 4
+  const size = 7 * cell + 6 * gap
+  const ox = (W - size) / 2
+  const oy = 76
+  const matrix = qrMatrix(code)
+  for (let y = 0; y < 7; y++) {
+    for (let x = 0; x < 7; x++) {
+      ctx.fillStyle = matrix[y][x] ? '#303133' : '#ffffff'
+      ctx.fillRect(ox + x * (cell + gap), oy + y * (cell + gap), cell, cell)
+    }
+  }
+
+  ctx.fillStyle = '#303133'
+  ctx.font = 'bold 18px sans-serif'
+  ctx.fillText(code, W / 2, oy + size + 40)
+  ctx.fillStyle = '#606266'
+  ctx.font = '14px sans-serif'
+  ctx.fillText(`批次号：${code.split('-').slice(0, 3).join('-')}`, W / 2, oy + size + 70)
+  ctx.fillText('扫码查看产品溯源信息', W / 2, oy + size + 96)
+  ctx.fillStyle = '#909399'
+  ctx.font = '12px sans-serif'
+  ctx.fillText('智慧农业综合管理平台', W / 2, H - 20)
+}
+
+/** 通过 a 标签触发 PNG 真下载 */
+const downloadCanvas = (canvas, filename) => {
+  const a = document.createElement('a')
+  a.href = canvas.toDataURL('image/png')
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+}
+
+/** 单个下载：真下载当前溯源码 PNG 图片 */
+const downloadOne = c => {
+  const canvas = document.createElement('canvas')
+  drawCard(canvas, c)
+  downloadCanvas(canvas, `${c}.png`)
+  ElMessage.success('溯源码图片已下载：' + c)
+}
+
+/** 打包下载：全部溯源码合并为一张 PNG 打印纸（避免浏览器拦截批量下载） */
+const downloadAll = () => {
+  if (!codes.value.length) {
+    ElMessage.warning('请先选择批次并生成溯源码')
+    return
+  }
+  const cardW = 360
+  const cardH = 470
+  const cols = 4
+  const rows = Math.ceil(codes.value.length / cols)
+  const sheet = document.createElement('canvas')
+  sheet.width = cols * cardW
+  sheet.height = rows * cardH
+  const ctx = sheet.getContext('2d')
+  ctx.fillStyle = '#ffffff'
+  ctx.fillRect(0, 0, sheet.width, sheet.height)
+  codes.value.forEach((c, i) => {
+    const card = document.createElement('canvas')
+    drawCard(card, c)
+    ctx.drawImage(card, (i % cols) * cardW, Math.floor(i / cols) * cardH)
+  })
+  downloadCanvas(sheet, `溯源码-${batchNo.value}-${codes.value.length}个.png`)
+  ElMessage.success(`已合并为一张 PNG 下载（共 ${codes.value.length} 个溯源码）`)
+}
+
 const printAll = () => ElMessage.info('已发送到打印队列')
-const downloadOne = c => ElMessage.info('下载溯源码：' + c)
 </script>
 
 <style scoped>

@@ -8,70 +8,16 @@
  * 3. 新增 / 编辑弹窗：用户名（仅新增可填）、密码、姓名、手机号、角色多选。
  */
 import { computed, reactive, ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { Search, Plus } from '@element-plus/icons-vue'
+import { mockUsers } from '@/mock/userData'
 
 /* ========== 1. 字典配置 ========== */
 /** 可分配的角色选项（角色多选框使用） */
 const roleOptions = ['超级管理员', '园区主管', '技术员', '普通农户']
 
-/* ========== 2. Mock 用户数据 ========== */
-const userList = ref([
-  {
-    id: 1,
-    username: 'admin',
-    name: '系统管理员',
-    phone: '138 0013 8000',
-    roles: ['超级管理员'],
-    enabled: true,
-    password: '123456'
-  },
-  {
-    id: 2,
-    username: 'zhangwei',
-    name: '张伟',
-    phone: '139 8888 1024',
-    roles: ['园区主管'],
-    enabled: true,
-    password: '123456'
-  },
-  {
-    id: 3,
-    username: 'lina',
-    name: '李娜',
-    phone: '137 6666 5520',
-    roles: ['技术员', '普通农户'],
-    enabled: true,
-    password: '123456'
-  },
-  {
-    id: 4,
-    username: 'wangqiang',
-    name: '王强',
-    phone: '135 2222 3344',
-    roles: ['普通农户'],
-    enabled: false,
-    password: '123456'
-  },
-  {
-    id: 5,
-    username: 'chenming',
-    name: '陈明',
-    phone: '136 9999 8877',
-    roles: ['技术员'],
-    enabled: true,
-    password: '123456'
-  },
-  {
-    id: 6,
-    username: 'liuya',
-    name: '刘洋',
-    phone: '133 5555 6677',
-    roles: ['普通农户'],
-    enabled: true,
-    password: '123456'
-  }
-])
+/* ========== 2. Mock 用户数据（与角色管理页共用 src/mock/userData.js 单源） ========== */
+const userList = ref(mockUsers)
 
 /* ========== 3. 搜索与筛选 ========== */
 const query = reactive({
@@ -122,10 +68,22 @@ const form = reactive({
 })
 
 const rules = {
-  username: [{ required: true, message: '请输入用户名', trigger: 'blur' }],
-  password: [{ required: true, message: '请输入密码', trigger: 'blur' }],
-  name: [{ required: true, message: '请输入姓名', trigger: 'blur' }],
-  phone: [{ required: true, message: '请输入手机号', trigger: 'blur' }],
+  username: [
+    { required: true, message: '请输入用户名', trigger: 'blur' },
+    { max: 15, message: '用户名长度不能超过15字符', trigger: ['change', 'blur'] }
+  ],
+  password: [
+    { required: true, message: '请输入密码', trigger: 'blur' },
+    { min: 6, message: '密码长度必须超过6位', trigger: ['change', 'blur'] }
+  ],
+  name: [
+    { required: true, message: '请输入姓名', trigger: 'blur' },
+    { pattern: /^[^\s]+$/, message: '姓名不能包含空格', trigger: ['change', 'blur'] }
+  ],
+  phone: [
+    { required: true, message: '请输入手机号', trigger: 'blur' },
+    { pattern: /^1[3-9]\d{9}$/, message: '手机号格式不正确（11 位，1 开头）', trigger: 'blur' }
+  ],
   roles: [{ required: true, type: 'array', min: 1, message: '请至少分配一个角色', trigger: 'change' }]
 }
 
@@ -159,30 +117,46 @@ const openDialog = (mode, row) => {
   }
 }
 
-/** 保存：新增插入，编辑更新 */
+/** 保存：新增插入，编辑更新（含用户名唯一性查重与防双击） */
+const saving = ref(false)
 const handleSave = () => {
+  if (saving.value) return
   formRef.value?.validate((valid) => {
     if (!valid) return
 
-    if (dialogMode.value === 'add') {
-      if (userList.value.some((u) => u.username === form.username)) {
-        ElMessage.error('用户名已存在')
-        return
-      }
-      userList.value.unshift({
-        id: Date.now(),
-        enabled: true,
-        ...form,
-        roles: [...form.roles]
-      })
-      ElMessage.success('新增成功')
-    } else {
-      const target = userList.value.find((u) => u.id === editingId.value)
-      if (target) Object.assign(target, { ...form, roles: [...form.roles] })
-      ElMessage.success('保存成功')
+    // 用户名唯一性：新增全量比对，编辑时排除自身
+    const dup = userList.value.some(
+      (u) => u.username === form.username && u.id !== editingId.value
+    )
+    if (dup) {
+      ElMessage.error('用户名已存在')
+      return
     }
 
-    dialogVisible.value = false
+    saving.value = true
+    try {
+      if (dialogMode.value === 'add') {
+        userList.value.unshift({
+          id: Date.now(),
+          enabled: true,
+          ...form,
+          roles: [...form.roles]
+        })
+        ElMessage.success('新增成功')
+      } else {
+        const idx = userList.value.findIndex((u) => u.id === editingId.value)
+        if (idx === -1) {
+          ElMessage.error('用户不存在，保存失败')
+          return
+        }
+        Object.assign(userList.value[idx], { ...form, roles: [...form.roles] })
+        ElMessage.success('保存成功')
+      }
+
+      dialogVisible.value = false
+    } finally {
+      saving.value = false
+    }
   })
 }
 
@@ -192,10 +166,21 @@ const handleResetPassword = (row) => {
   ElMessage.success(`「${row.name}」密码已重置为 123456`)
 }
 
-/** 删除用户 */
+/** 删除用户（二次确认，防止误删） */
 const handleDelete = (row) => {
-  userList.value = userList.value.filter((u) => u.id !== row.id)
-  ElMessage.success('删除成功')
+  ElMessageBox.confirm(`确定删除用户「${row.name}」吗？删除后不可恢复。`, '删除确认', {
+    confirmButtonText: '删除',
+    cancelButtonText: '取消',
+    type: 'warning'
+  })
+    .then(() => {
+      // 用 splice 就地修改共享数组（而非 filter 重新赋值），
+      // 保持 mock 单源引用稳定，角色管理页的成员数量才能实时联动
+      const idx = userList.value.findIndex((u) => u.id === row.id)
+      if (idx !== -1) userList.value.splice(idx, 1)
+      ElMessage.success('删除成功')
+    })
+    .catch(() => {})
 }
 </script>
 
@@ -320,7 +305,7 @@ const handleDelete = (row) => {
 
       <template #footer>
         <el-button class="cancel-btn" @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="handleSave">保存</el-button>
+        <el-button type="primary" :loading="saving" @click="handleSave">保存</el-button>
       </template>
     </el-dialog>
   </div>

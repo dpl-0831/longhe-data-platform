@@ -6,9 +6,13 @@
  * 1. 顶部搜索栏：操作人搜索 + 操作时间范围 + 查询 / 重置按钮；
  * 2. 日志表格：操作人 / IP 地址 / 操作内容 / 耗时 / 操作时间。
  */
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Search, RefreshLeft, Download } from '@element-plus/icons-vue'
+
+/* ========== 0. 文案字典（单源） ========== */
+/** 操作状态文案映射：表格展示与 CSV 导出统一引用，避免多处硬编码不一致 */
+const LOG_STATUS_TEXT = { success: '成功', fail: '失败' }
 
 /* ========== 1. Mock 日志数据 ========== */
 const logList = ref([
@@ -141,6 +145,21 @@ const filteredLogs = computed(() => {
   })
 })
 
+/* ========== 3. 分页（computed + slice，本地模拟） ========== */
+const currentPage = ref(1)
+const pageSize = ref(10)
+
+/** 当前页日志：必须基于过滤结果 slice，避免全量渲染 */
+const pagedLogs = computed(() => {
+  const start = (currentPage.value - 1) * pageSize.value
+  return filteredLogs.value.slice(start, start + pageSize.value)
+})
+
+/** 筛选条件变化后回到第一页，避免停留在超出范围的页码 */
+watch(filteredLogs, () => {
+  currentPage.value = 1
+})
+
 /** 查询（本地过滤已实时生效，这里仅给出反馈） */
 const handleSearch = () => {
   ElMessage.success(`共匹配到 ${filteredLogs.value.length} 条日志`)
@@ -163,7 +182,7 @@ const handleExport = () => {
     log.content,
     log.duration,
     log.time,
-    log.status === 'success' ? '成功' : '失败'
+    LOG_STATUS_TEXT[log.status] || log.status
   ])
 
   const csv =
@@ -219,7 +238,7 @@ const handleExport = () => {
 
     <!-- ==================== 日志表格卡片 ==================== -->
     <el-card class="table-card">
-      <el-table :data="filteredLogs" stripe class="log-table">
+      <el-table :data="pagedLogs" stripe class="log-table">
         <el-table-column prop="operator" label="操作人" min-width="120" />
 
         <el-table-column prop="ip" label="IP 地址" min-width="130" />
@@ -246,11 +265,22 @@ const handleExport = () => {
           <template #default="{ row }">
             <span :class="['status-dot-wrap', `is-${row.status}`]">
               <span class="status-dot"></span>
-              {{ row.status === 'success' ? '成功' : '失败' }}
+              {{ LOG_STATUS_TEXT[row.status] || row.status }}
             </span>
           </template>
         </el-table-column>
       </el-table>
+
+      <!-- 分页：过滤结果 slice 后仅渲染当前页 -->
+      <el-pagination
+        v-if="filteredLogs.length"
+        v-model:current-page="currentPage"
+        v-model:page-size="pageSize"
+        class="pager"
+        layout="total, prev, pager, next"
+        :total="filteredLogs.length"
+        background
+      />
 
       <!-- 空数据提示 -->
       <el-empty v-if="!filteredLogs.length" description="暂无符合条件的日志" :image-size="80" />
@@ -395,6 +425,13 @@ const handleExport = () => {
   &--slow {
     color: #ef4444;
   }
+}
+
+/* 分页器 */
+.pager {
+  margin-top: 16px;
+  display: flex;
+  justify-content: flex-end;
 }
 
 /* 状态圆点 */

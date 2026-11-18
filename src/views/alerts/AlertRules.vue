@@ -18,7 +18,7 @@
           <template #default="{ row }">
             <span v-for="(c, i) in row.conditions" :key="i">
               <span v-if="i > 0" class="logic">{{ row.logic }}</span>
-              {{ c.metric }} {{ c.op }} {{ c.value }}
+              {{ formatCondition(c) }}
             </span>
           </template>
         </el-table-column>
@@ -48,9 +48,7 @@
         </el-form-item>
         <el-form-item label="告警级别">
           <el-radio-group v-model="form.level">
-            <el-radio-button label="一般">一般</el-radio-button>
-            <el-radio-button label="严重">严重</el-radio-button>
-            <el-radio-button label="紧急">紧急</el-radio-button>
+            <el-radio-button v-for="l in ALERT_LEVELS" :key="l" :label="l">{{ l }}</el-radio-button>
           </el-radio-group>
         </el-form-item>
 
@@ -62,8 +60,8 @@
               <el-radio-button label="或">条件关系：或（或）</el-radio-button>
             </el-radio-group>
             <div v-for="(c, i) in form.conditions" :key="i" class="cond-row">
-              <el-select v-model="c.metric" style="width: 160px">
-                <el-option v-for="m in metrics" :key="m" :label="m" :value="m" />
+              <el-select v-model="c.metric" style="width: 160px" @change="onMetricChange(c)">
+                <el-option v-for="m in metrics" :key="m.value" :label="m.label" :value="m.value" />
               </el-select>
               <el-select v-model="c.op" style="width: 90px">
                 <el-option label=">=" value=">=" />
@@ -89,29 +87,38 @@
 <script setup>
 import { ref, reactive } from 'vue'
 import { ElMessage } from 'element-plus'
+import { mockAlertRules, RULE_METRICS, ALERT_LEVELS, ALERT_LEVEL_TAG, nextAlertRuleId } from '@/mock/alertData'
 
-const metrics = [
-  { label: '空气温度', value: '空气温度', unit: '℃' },
-  { label: '空气湿度', value: '空气湿度', unit: '%' },
-  { label: '土壤湿度', value: '土壤湿度', unit: '%' },
-  { label: 'CO₂浓度', value: 'CO₂浓度', unit: 'ppm' },
-  { label: '设备离线', value: '设备离线', unit: 'min' }
-]
+// 指标字典单源：label 下拉文案 / value 存储值 / unit 单位
+const metrics = RULE_METRICS
 
-const rules = ref([
-  { id: 1, name: '高温自动报警', level: '严重', logic: '且', enabled: true,
-    conditions: [{ metric: '空气温度', op: '>=', value: 35, unit: '℃' }, { metric: '空气湿度', op: '<=', value: 30, unit: '%' }] },
-  { id: 2, name: '土壤干旱提醒', level: '一般', logic: '或', enabled: true,
-    conditions: [{ metric: '土壤湿度', op: '<=', value: 20, unit: '%' }] },
-  { id: 3, name: 'CO₂超标告警', level: '紧急', logic: '且', enabled: false,
-    conditions: [{ metric: 'CO₂浓度', op: '>=', value: 1500, unit: 'ppm' }] }
-])
+// 与告警中心快速配置弹窗同源：新增/编辑/删除直接写回共享数组
+const rules = ref(mockAlertRules)
 
 const dialogVisible = ref(false)
 const editingId = ref(null)
 const form = reactive({ name: '', level: '一般', logic: '且', conditions: [] })
 
-const levelType = l => ({ 一般: 'info', 严重: 'warning', 紧急: 'danger' }[l] || 'info')
+const levelType = l => ALERT_LEVEL_TAG[l] || 'info'
+
+/**
+ * 指标显示名：兜底兼容对象误存（取 .value/.label），
+ * 统一经字典映射，避免页面文本出现 [object Object]
+ */
+const metricLabel = v => {
+  const val = v && typeof v === 'object' ? (v.value ?? v.label ?? '') : v
+  const m = RULE_METRICS.find(item => item.value === val)
+  return m ? m.label : String(val ?? '')
+}
+
+/** 触发条件展示文本：经字典取 label 与单位，不直接绑定对象 */
+const formatCondition = c => `${metricLabel(c.metric)} ${c.op} ${c.value}${c.unit || ''}`
+
+/** 切换指标时同步单位 */
+const onMetricChange = c => {
+  const m = RULE_METRICS.find(item => item.value === c.metric)
+  c.unit = m ? m.unit : ''
+}
 
 const openAdd = () => {
   editingId.value = null
@@ -133,19 +140,30 @@ const save = () => {
     ElMessage.warning('请填写规则名称与至少一个条件')
     return
   }
-  const payload = { name: form.name, level: form.level, logic: form.logic, conditions: [...form.conditions], enabled: true }
+  // 深拷贝条件，避免弹窗表单与共享数组互相引用
+  const payload = { name: form.name, level: form.level, logic: form.logic, conditions: form.conditions.map(c => ({ ...c })) }
   if (editingId.value) {
+    // 编辑：findIndex 写回共享数组；payload 不含 enabled，保留原启用开关状态
     const idx = rules.value.findIndex(r => r.id === editingId.value)
-    rules.value[idx] = { ...rules.value[idx], ...payload }
+    if (idx === -1) {
+      ElMessage.error('规则不存在，保存失败')
+      return
+    }
+    Object.assign(rules.value[idx], payload)
   } else {
-    rules.value.push({ id: Date.now(), ...payload })
+    rules.value.push({ id: nextAlertRuleId(), enabled: true, ...payload })
   }
   ElMessage.success('规则已保存')
   dialogVisible.value = false
 }
 
 const remove = row => {
-  rules.value = rules.value.filter(r => r.id !== row.id)
+  const idx = rules.value.findIndex(r => r.id === row.id)
+  if (idx === -1) {
+    ElMessage.error('规则不存在，删除失败')
+    return
+  }
+  rules.value.splice(idx, 1)
   ElMessage.success('已删除')
 }
 </script>

@@ -20,6 +20,28 @@
  * 4. 全局 reset 与滚动条美化。
  */
 
+/* ========== 迭代5：配色收敛设计令牌（页面统一以 var(--xxx) 引用） ========== */
+:root {
+  /* 文字色阶 */
+  --text-primary: #111827; /* 主文字 */
+  --text-regular: #4b5563; /* 次文字 */
+  --text-secondary: #6b7280; /* 辅助文字 */
+  --text-placeholder: #9ca3af; /* 弱文字 / 占位符 */
+
+  /* 品牌与状态色 */
+  --brand: #16a34a; /* 官方主色 */
+  --success: #10b981; /* 成功 / 主题绿 */
+
+  /* 背景色 */
+  --bg-page: #f5f5f6; /* 页面底色 */
+  --bg-hover: #f3f4f6; /* 悬停底色 */
+
+  /* 边框与分割线 */
+  --border-light: #f1f5f9; /* 极淡分割线 */
+  --divider: #e5e7eb; /* 常规分割线 */
+  --border-regular: #d1d5db; /* 常规边框 */
+}
+
 /* ========== 1. Element Plus 主题变量覆盖 ========== */
 :root {
   --el-color-primary: #10b981;

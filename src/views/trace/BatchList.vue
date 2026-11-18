@@ -34,7 +34,7 @@
           <el-button type="primary" @click="router.push('/trace/batches/edit')">+ 登记批次</el-button>
         </div>
       </template>
-      <el-table :data="filteredList" border stripe>
+      <el-table :data="pagedList" border stripe>
         <el-table-column prop="batchNo" label="批次号" width="160" />
         <el-table-column prop="parcel" label="地块" />
         <el-table-column prop="crop" label="作物" width="90" />
@@ -50,14 +50,24 @@
             <el-tag :type="row.lab === '已检测' ? 'success' : 'info'" size="small">{{ row.lab }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="200" fixed="right">
+        <el-table-column label="操作" width="260" fixed="right">
           <template #default="{ row }">
-            <el-button link type="primary" @click="router.push('/trace/qrcode')">生成溯源码</el-button>
-            <el-button link type="primary" @click="router.push('/trace/config')">配置</el-button>
+            <el-button link type="primary" @click="router.push({ path: '/trace/qrcode', query: { batchNo: row.batchNo } })">生成溯源码</el-button>
+            <el-button link type="primary" @click="router.push({ path: '/trace/batches/edit', query: { batchNo: row.batchNo } })">编辑</el-button>
+            <el-button link type="primary" @click="router.push({ path: '/trace/config', query: { batchNo: row.batchNo } })">配置</el-button>
+            <el-button link type="danger" @click="handleDelete(row)">删除</el-button>
           </template>
         </el-table-column>
       </el-table>
-      <el-pagination class="pager" layout="total, prev, pager, next" :total="filteredList.length" :page-size="10" background />
+      <el-pagination
+        class="pager"
+        layout="total, prev, pager, next"
+        :total="filteredList.length"
+        :page-size="pageSize"
+        :current-page="page"
+        @current-change="handlePageChange"
+        background
+      />
     </el-card>
   </div>
 </template>
@@ -65,18 +75,16 @@
 <script setup>
 import { ref, reactive, computed } from 'vue'
 import { useRouter } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { mockBatches, syncBatchNoList } from '@/mock/batchData'
 
 const router = useRouter()
 const parcels = ['一号温室大棚', '二号温室大棚', '草莓育苗棚', '果园地块1号']
 
 const query = reactive({ keyword: '', parcel: '', lab: '' })
 
-const list = ref([
-  { id: 1, batchNo: 'PC-20260505-001', parcel: '草莓育苗棚', crop: '草莓', date: '2026-05-05', yield: 620, grade: '特级', lab: '已检测' },
-  { id: 2, batchNo: 'PC-20260520-002', parcel: '一号温室大棚', crop: '番茄', date: '2026-05-20', yield: 1500, grade: '一级', lab: '已检测' },
-  { id: 3, batchNo: 'PC-20260601-003', parcel: '二号温室大棚', crop: '黄瓜', date: '2026-06-01', yield: 980, grade: '一级', lab: '未检测' },
-  { id: 4, batchNo: 'PC-20260515-004', parcel: '果园地块1号', crop: '柑橘', date: '2026-05-15', yield: 2400, grade: '二级', lab: '未检测' }
-])
+// 批次数据单源：与 LabTest / TraceConfig / QrcodeGenerate / TraceH5 共用
+const list = ref(mockBatches)
 
 const filteredList = computed(() => list.value.filter(item =>
   (!query.keyword || item.batchNo.includes(query.keyword)) &&
@@ -84,7 +92,44 @@ const filteredList = computed(() => list.value.filter(item =>
   (!query.lab || item.lab === query.lab)
 ))
 
-const handleSearch = () => {}
+// 真分页：computed + slice，避免分页控件只做摆设
+const page = ref(1)
+const pageSize = 10
+const pagedList = computed(() =>
+  filteredList.value.slice((page.value - 1) * pageSize, page.value * pageSize)
+)
+
+const handlePageChange = val => {
+  page.value = val
+}
+
+const handleSearch = () => {
+  page.value = 1
+}
+
+/** 删除：二次确认后从批次单源移除（splice 保持共享引用，各页同步可见） */
+const handleDelete = async (row) => {
+  try {
+    await ElMessageBox.confirm(`确定删除批次「${row.batchNo}」吗？删除后该批次检测与溯源数据不再可见`, '提示', {
+      confirmButtonText: '删除',
+      cancelButtonText: '取消',
+      type: 'warning'
+    })
+  } catch {
+    return // 用户取消
+  }
+  const idx = mockBatches.findIndex(b => b.id === row.id)
+  if (idx === -1) {
+    ElMessage.error('批次不存在，删除失败')
+    return
+  }
+  mockBatches.splice(idx, 1)
+  syncBatchNoList() // 下拉选项与主数据保持同步，避免其他页出现幽灵批次
+  // 当前页删空后回退一页
+  const maxPage = Math.max(1, Math.ceil(filteredList.value.length / pageSize))
+  if (page.value > maxPage) page.value = maxPage
+  ElMessage.success('删除成功')
+}
 </script>
 
 <style scoped>

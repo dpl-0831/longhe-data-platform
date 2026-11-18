@@ -8,12 +8,17 @@
  * 3. 底部「实时环境告警」列表。
  *
  * ECharts 生命周期：
- * - onMounted 初始化图表并 setOption；
- * - window resize 时调用 chart.resize() 自适应；
- * - onUnmounted 移除监听并 dispose 销毁实例。
+ * - onMounted 通过 @/utils/charts 的 echartsInit 按需初始化并 setOption；
+ * - window resize 时以 150ms 防抖调用 chart.resize() 自适应；
+ * - onUnmounted 移除监听、清除防抖定时器并 dispose 销毁实例。
  */
 import { onMounted, onUnmounted, ref } from 'vue'
-import * as echarts from 'echarts'
+import { useRouter } from 'vue-router'
+import { ElMessageBox } from 'element-plus'
+import { init as echartsInit, linearGradient } from '@/utils/charts'
+import { CHART_COLORS } from '@/utils/theme'
+import { DEVICE_TOTAL_COUNT } from '@/mock/deviceData'
+import { mockAlerts, ALERT_LEVEL_TAG } from '@/mock/alertData'
 import {
   Sunny,
   Odometer,
@@ -28,6 +33,12 @@ import {
  * 使用 ref 包裹，便于实时模拟时驱动视图更新。
  * value 保持字符串，直接渲染时不会带上单位小数。
  */
+/** 今日告警条数：从告警单源 mockAlerts 实时统计（time 前 10 位 = 本地今天日期） */
+const todayStr = new Date().toLocaleDateString('sv-SE')
+const todayAlertCount = mockAlerts.filter(
+  (a) => String(a.time || '').slice(0, 10) === todayStr
+).length
+
 const kpiList = ref([
   {
     label: '今日均温',
@@ -50,8 +61,8 @@ const kpiList = ref([
     valueClass: ''
   },
   {
-    label: '在线设备数',
-    value: '128',
+    label: '设备总数',
+    value: String(DEVICE_TOTAL_COUNT),
     unit: '台',
     icon: Monitor,
     iconClass: 'kpi-icon--green',
@@ -61,7 +72,7 @@ const kpiList = ref([
   },
   {
     label: '今日告警',
-    value: '3',
+    value: String(todayAlertCount),
     unit: '条',
     icon: Bell,
     iconClass: 'kpi-icon--red',
@@ -85,7 +96,7 @@ const humidityData = [
   74, 76, 77, 78, 79, 80
 ]
 
-/** 设备运行状态（合计 128，与顶部指标一致） */
+/** 设备运行状态（合计 = DEVICE_TOTAL_COUNT，与顶部指标一致） */
 const deviceStatusData = [
   { name: '在线', value: 98, itemStyle: { color: '#10b981' } },
   { name: '离线', value: 24, itemStyle: { color: '#9ca3af' } },
@@ -93,40 +104,20 @@ const deviceStatusData = [
 ]
 
 /* ========== 3. 告警列表 ========== */
-const alertList = [
-  {
-    id: 1,
-    title: '1 号大棚温度过高',
-    desc: '当前 38.6℃，超出阈值 3.6℃',
-    time: '12:24',
-    level: 'danger',
-    handled: false
-  },
-  {
-    id: 2,
-    title: '2 号大棚土壤过干',
-    desc: '当前湿度 31%，低于阈值 12%',
-    time: '11:05',
-    level: 'warning',
-    handled: false
-  },
-  {
-    id: 3,
-    title: '试验田灌溉设备离线',
-    desc: '设备已离线 25 分钟，请检查供电',
-    time: '09:48',
-    level: 'danger',
-    handled: false
-  },
-  {
-    id: 4,
-    title: '3 号大棚 CO₂ 浓度偏低',
-    desc: '系统已自动开启通风设备',
-    time: '08:30',
-    level: 'warning',
-    handled: true
-  }
-]
+/** 底部「实时环境告警」：取告警单源 mockAlerts 最近 4 条，映射为卡片展示结构（空数据时列表为空，无硬编码） */
+const alertList = mockAlerts.slice(0, 4).map((a) => ({
+  id: a.id,
+  title: a.title,
+  desc: a.content,
+  time: String(a.time || '').slice(11, 16),
+  level: ALERT_LEVEL_TAG[a.level] || 'info',
+  handled: a.status !== '未处理'
+}))
+
+const router = useRouter()
+
+/** 「查看全部」跳转告警列表页（对应路由 /alerts/list） */
+const goAlertList = () => router.push('/alerts/list')
 
 /* ========== 4. ECharts 初始化与销毁 ========== */
 const trendChartRef = ref(null)
@@ -139,17 +130,17 @@ let donutChart = null
 const initCharts = () => {
   if (!trendChartRef.value || !donutChartRef.value) return
 
-  trendChart = echarts.init(trendChartRef.value)
-  donutChart = echarts.init(donutChartRef.value)
+  trendChart = echartsInit(trendChartRef.value)
+  donutChart = echartsInit(donutChartRef.value)
 
   /* ---- 左：温湿度双折线图 ---- */
   trendChart.setOption({
     tooltip: {
       trigger: 'axis',
-      axisPointer: { lineStyle: { color: '#e5e7eb' } },
+      axisPointer: { lineStyle: { color: CHART_COLORS.divider } },
       backgroundColor: 'rgba(255, 255, 255, 0.96)',
-      borderColor: '#e5e7eb',
-      textStyle: { color: '#111827', fontSize: 12 },
+      borderColor: CHART_COLORS.divider,
+      textStyle: { color: CHART_COLORS.textPrimary, fontSize: 12 },
       extraCssText: 'box-shadow: 0 8px 24px rgba(0,0,0,0.06); border-radius: 8px;'
     },
     legend: {
@@ -158,35 +149,35 @@ const initCharts = () => {
       icon: 'circle',
       itemWidth: 8,
       itemHeight: 8,
-      textStyle: { color: '#6b7280', fontSize: 12 }
+      textStyle: { color: CHART_COLORS.textSecondary, fontSize: 12 }
     },
     grid: { left: 8, right: 8, top: 44, bottom: 8, containLabel: true },
     xAxis: {
       type: 'category',
       boundaryGap: false,
       data: hours,
-      axisLine: { lineStyle: { color: '#e5e7eb' } }, // 坐标轴极浅
+      axisLine: { lineStyle: { color: CHART_COLORS.divider } }, // 坐标轴极浅
       axisTick: { show: false },
-      axisLabel: { color: '#9ca3af', fontSize: 11, interval: 3 }
+      axisLabel: { color: CHART_COLORS.textLight, fontSize: 11, interval: 3 }
     },
     yAxis: [
       {
         type: 'value',
         name: '温度',
-        nameTextStyle: { color: '#9ca3af', fontSize: 11 },
+        nameTextStyle: { color: CHART_COLORS.textLight, fontSize: 11 },
         splitLine: { show: false }, // 隐藏网格线
         axisLine: { show: false },
         axisTick: { show: false },
-        axisLabel: { color: '#9ca3af', fontSize: 11, formatter: '{value}°' }
+        axisLabel: { color: CHART_COLORS.textLight, fontSize: 11, formatter: '{value}°' }
       },
       {
         type: 'value',
         name: '湿度',
-        nameTextStyle: { color: '#9ca3af', fontSize: 11 },
+        nameTextStyle: { color: CHART_COLORS.textLight, fontSize: 11 },
         splitLine: { show: false },
         axisLine: { show: false },
         axisTick: { show: false },
-        axisLabel: { color: '#9ca3af', fontSize: 11, formatter: '{value}%' }
+        axisLabel: { color: CHART_COLORS.textLight, fontSize: 11, formatter: '{value}%' }
       }
     ],
     series: [
@@ -197,11 +188,11 @@ const initCharts = () => {
         symbol: 'none',
         yAxisIndex: 0,
         data: temperatureData,
-        lineStyle: { width: 2.5, color: '#10b981' },
-        itemStyle: { color: '#10b981' },
+        lineStyle: { width: 2.5, color: CHART_COLORS.primary },
+        itemStyle: { color: CHART_COLORS.primary },
         // 面积渐变：顶部浅绿 → 底部透明
         areaStyle: {
-          color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+          color: linearGradient([
             { offset: 0, color: 'rgba(16, 185, 129, 0.18)' },
             { offset: 1, color: 'rgba(16, 185, 129, 0)' }
           ])
@@ -217,7 +208,7 @@ const initCharts = () => {
         lineStyle: { width: 2.5, color: '#3b82f6' },
         itemStyle: { color: '#3b82f6' },
         areaStyle: {
-          color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+          color: linearGradient([
             { offset: 0, color: 'rgba(59, 130, 246, 0.16)' },
             { offset: 1, color: 'rgba(59, 130, 246, 0)' }
           ])
@@ -228,23 +219,23 @@ const initCharts = () => {
 
   /* ---- 右：设备状态环形图 ---- */
   donutChart.setOption({
-    color: ['#10b981', '#9ca3af', '#ef4444'],
+    color: [CHART_COLORS.primary, CHART_COLORS.textLight, '#ef4444'],
     tooltip: {
       trigger: 'item',
       backgroundColor: 'rgba(255, 255, 255, 0.96)',
-      borderColor: '#e5e7eb',
-      textStyle: { color: '#111827', fontSize: 12 },
+      borderColor: CHART_COLORS.divider,
+      textStyle: { color: CHART_COLORS.textPrimary, fontSize: 12 },
       extraCssText: 'box-shadow: 0 8px 24px rgba(0,0,0,0.06); border-radius: 8px;',
       formatter: '{b}：{c} 台（{d}%）'
     },
-    // 环形图中心显示总设备数
+    // 环形图中心显示设备总数（与顶部指标同一常量）
     title: {
-      text: '128',
+      text: String(DEVICE_TOTAL_COUNT),
       subtext: '设备总数',
       left: 'center',
       top: '40%',
-      textStyle: { fontSize: 26, fontWeight: 600, color: '#111827' },
-      subtextStyle: { fontSize: 12, color: '#9ca3af' }
+      textStyle: { fontSize: 26, fontWeight: 600, color: CHART_COLORS.textPrimary },
+      subtextStyle: { fontSize: 12, color: CHART_COLORS.textLight }
     },
     legend: {
       bottom: 0,
@@ -253,7 +244,7 @@ const initCharts = () => {
       itemWidth: 8,
       itemHeight: 8,
       itemGap: 20,
-      textStyle: { color: '#6b7280', fontSize: 12 }
+      textStyle: { color: CHART_COLORS.textSecondary, fontSize: 12 }
     },
     series: [
       {
@@ -275,10 +266,17 @@ const initCharts = () => {
   })
 }
 
-/** 窗口尺寸变化：两个图表自适应 */
+/** resize 防抖定时器句柄（onUnmounted 中必须清除） */
+let resizeTimer = null
+
+/** 窗口尺寸变化：150ms 防抖后两个图表自适应，避免拖拽窗口时高频重绘 */
 const handleResize = () => {
-  trendChart?.resize()
-  donutChart?.resize()
+  if (resizeTimer) clearTimeout(resizeTimer)
+  resizeTimer = setTimeout(() => {
+    resizeTimer = null
+    trendChart?.resize()
+    donutChart?.resize()
+  }, 150)
 }
 
 /* ========== 5. 实时数据模拟 ========== */
@@ -355,9 +353,27 @@ const handleRealtimeTick = () => {
   })
 }
 
+/* ========== 网络异常检测 ========== */
+/** 断网弹窗：进入工作台时已断网立即提示，停留期间断网（offline 事件）同样触发 */
+const showOfflineAlert = () => {
+  ElMessageBox.alert('网络连接异常，数据可能无法实时更新，请检查网络后重试。', '网络异常', {
+    confirmButtonText: '我知道了',
+    type: 'warning'
+  })
+}
+/** offline/online 事件句柄：断网弹窗、恢复网络静默（不打扰用户） */
+const handleOffline = () => showOfflineAlert()
+
 onMounted(() => {
   initCharts()
   window.addEventListener('resize', handleResize)
+
+  // 进入工作台时检测网络状态：已断网立即弹窗提示
+  if (!navigator.onLine) {
+    showOfflineAlert()
+  }
+  // 停留期间实时监听断网事件
+  window.addEventListener('offline', handleOffline)
 
   // 每小时推送一次模拟数据
   refreshTimer = setInterval(handleRealtimeTick, 3600000)
@@ -365,6 +381,14 @@ onMounted(() => {
 
 onUnmounted(() => {
   window.removeEventListener('resize', handleResize)
+  // 移除断网监听，防止卸载后仍触发弹窗
+  window.removeEventListener('offline', handleOffline)
+
+  // 清除 resize 防抖定时器
+  if (resizeTimer) {
+    clearTimeout(resizeTimer)
+    resizeTimer = null
+  }
 
   // 清除定时器，防止内存泄漏与组件销毁后继续执行
   clearInterval(refreshTimer)
@@ -431,7 +455,7 @@ onUnmounted(() => {
     <div class="alert-card">
       <div class="card-head">
         <h3 class="card-title">实时环境告警</h3>
-        <el-button link class="more-btn">查看全部</el-button>
+        <el-button link class="more-btn" @click="goAlertList">查看全部</el-button>
       </div>
 
       <ul class="alert-list">

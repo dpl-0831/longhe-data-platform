@@ -25,7 +25,7 @@
                 农户/工人档案
                 <span class="scope-hint">{{ scopeText }}</span>
               </span>
-              <el-button type="primary" v-perm="'staff:create'" @click="staffVisible = true">+ 新增人员</el-button>
+              <el-button type="primary" v-perm="'staff:create'" @click="openAdd">+ 新增人员</el-button>
             </div>
           </template>
           <el-table :data="scopedList" border stripe>
@@ -40,9 +40,10 @@
                 <el-tag :type="row.status === '在职' ? 'success' : 'info'">{{ row.status }}</el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="90" fixed="right">
+            <el-table-column label="操作" width="130" fixed="right">
               <template #default="{ row }">
-                <el-button link type="primary" v-perm="'staff:edit'" @click="staffVisible = true">编辑</el-button>
+                <el-button link type="primary" v-perm="'staff:edit'" @click="openEdit(row)">编辑</el-button>
+                <el-button link type="danger" v-perm="'staff:delete'" @click="handleDelete(row)">删除</el-button>
               </template>
             </el-table-column>
           </el-table>
@@ -62,21 +63,30 @@
       </el-col>
     </el-row>
 
-    <el-dialog v-model="staffVisible" title="人员档案" width="480px">
-      <el-form :model="staffForm" label-width="80px">
-        <el-form-item label="姓名"><el-input v-model="staffForm.name" /></el-form-item>
-        <el-form-item label="岗位">
-          <el-select v-model="staffForm.post" style="width: 100%">
+    <el-dialog v-model="staffVisible" :title="editingId ? '编辑人员' : '新增人员'" width="480px">
+      <el-form ref="staffFormRef" :model="staffForm" :rules="staffRules" label-width="80px">
+        <el-form-item label="姓名" prop="name">
+          <el-input v-model="staffForm.name" placeholder="请输入姓名" />
+        </el-form-item>
+        <el-form-item label="岗位" prop="post">
+          <el-select v-model="staffForm.post" placeholder="请选择岗位" style="width: 100%">
             <el-option label="农户" value="农户" />
             <el-option label="工人" value="工人" />
             <el-option label="技术员" value="技术员" />
           </el-select>
         </el-form-item>
-        <el-form-item label="电话"><el-input v-model="staffForm.phone" /></el-form-item>
+        <el-form-item label="所属园区" prop="park">
+          <el-select v-model="staffForm.park" placeholder="请选择所属园区" style="width: 100%">
+            <el-option v-for="p in parks" :key="p" :label="p" :value="p" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="电话" prop="phone">
+          <el-input v-model="staffForm.phone" placeholder="请输入 11 位手机号" />
+        </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="staffVisible = false">取消</el-button>
-        <el-button type="primary" @click="staffVisible = false">保存</el-button>
+        <el-button type="primary" @click="handleSave">保存</el-button>
       </template>
     </el-dialog>
   </div>
@@ -84,8 +94,10 @@
 
 <script setup>
 import { ref, reactive, computed } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { useUserStore } from '@/store/user'
 import { getScopeParks } from '@/utils/permission'
+import { mockStaff, nextStaffId, nextStaffNo } from '@/mock/staffData'
 
 /* ========== 数据范围隔离：主管仅见管辖园区人员，超管见全部 ========== */
 const userStore = useUserStore()
@@ -95,14 +107,11 @@ const scopeText = computed(() =>
   scopeParks ? `数据范围：${scopeParks.join('、')}` : '数据范围：全部园区'
 )
 
-const staffList = ref([
-  { no: 'YG-001', name: '张农户', post: '农户', park: '示范一号园区', phone: '138****1234', hours: 52, status: '在职' },
-  { no: 'YG-002', name: '李农户', post: '农户', park: '示范一号园区', phone: '139****5678', hours: 48, status: '在职' },
-  { no: 'YG-003', name: '王工人', post: '工人', park: '示范一号园区', phone: '137****9012', hours: 45, status: '在职' },
-  { no: 'YG-004', name: '赵工人', post: '工人', park: '二号示范园', phone: '136****3456', hours: 40, status: '在职' },
-  { no: 'YG-005', name: '孙技术员', post: '技术员', park: '二号示范园', phone: '135****7890', hours: 38, status: '在职' },
-  { no: 'YG-006', name: '周农户', post: '农户', park: '示范一号园区', phone: '134****1111', hours: 0, status: '离职' }
-])
+// 员工档案单源：与 mock/staffData.js 共用同一数组，增删改写回后统计实时刷新
+const staffList = ref(mockStaff)
+
+/** 所属园区选项（由现有档案去重派生，保持单一来源） */
+const parks = [...new Set(mockStaff.map(s => s.park))]
 
 /** 按角色管辖范围过滤后的人员（数据隔离） */
 const scopedList = computed(() =>
@@ -117,7 +126,7 @@ const stats = computed(() => {
     { label: '在职人员', value: onDuty.length },
     { label: '本月总工时', value: `${total}h` },
     { label: '平均工时', value: onDuty.length ? `${(total / onDuty.length).toFixed(1)}h` : '0h' },
-    { label: '覆盖园区', value: scopeParks ? scopeParks.length : 2 }
+    { label: '覆盖园区', value: new Set(scopedList.value.map(s => s.park)).size }
   ]
 })
 
@@ -130,8 +139,82 @@ const rank = computed(() => {
     .map(s => ({ name: s.name, hours: s.hours, pct: Math.round((s.hours / max) * 100) }))
 })
 
+/* ========== 新增 / 编辑弹窗 ========== */
 const staffVisible = ref(false)
-const staffForm = reactive({ name: '', post: '', phone: '' })
+const staffFormRef = ref()
+const editingId = ref(null) // null=新增模式，否则为编辑目标 id
+const staffForm = reactive({ name: '', post: '', park: '', phone: '' })
+
+const staffRules = {
+  name: [
+    { required: true, message: '请输入姓名', trigger: 'blur' },
+    { pattern: /^[^\s]+$/, message: '姓名不能包含空格', trigger: ['change', 'blur'] }
+  ],
+  post: [{ required: true, message: '请选择岗位', trigger: 'change' }],
+  park: [{ required: true, message: '请选择所属园区', trigger: 'change' }],
+  phone: [
+    { required: true, message: '请输入手机号', trigger: 'blur' },
+    { pattern: /^1[3-9]\d{9}$/, message: '手机号格式不正确（11 位，1 开头）', trigger: 'blur' }
+  ]
+}
+
+const openAdd = () => {
+  editingId.value = null
+  Object.assign(staffForm, { name: '', post: '', park: '', phone: '' })
+  staffVisible.value = true
+}
+
+const openEdit = row => {
+  editingId.value = row.id
+  Object.assign(staffForm, { name: row.name, post: row.post, park: row.park, phone: row.phone })
+  staffVisible.value = true
+}
+
+/** 保存：校验通过后按模式写回共享数组，未命中目标时报错不误报成功 */
+const handleSave = () => {
+  staffFormRef.value?.validate(valid => {
+    if (!valid) return
+    if (editingId.value) {
+      const idx = staffList.value.findIndex(s => s.id === editingId.value)
+      if (idx === -1) {
+        ElMessage.error('人员不存在，保存失败')
+        return
+      }
+      Object.assign(staffList.value[idx], { ...staffForm })
+      ElMessage.success('保存成功')
+    } else {
+      staffList.value.push({
+        id: nextStaffId(),
+        no: nextStaffNo(),
+        ...staffForm,
+        hours: 0,
+        status: '在职'
+      })
+      ElMessage.success('新增成功')
+    }
+    staffVisible.value = false
+  })
+}
+
+/** 删除：二次确认后从共享数组移除，未命中目标时报错 */
+const handleDelete = async row => {
+  try {
+    await ElMessageBox.confirm(`确定删除人员「${row.name}」吗？`, '提示', {
+      confirmButtonText: '删除',
+      cancelButtonText: '取消',
+      type: 'warning'
+    })
+    const idx = staffList.value.findIndex(s => s.id === row.id)
+    if (idx === -1) {
+      ElMessage.error('人员不存在，删除失败')
+      return
+    }
+    staffList.value.splice(idx, 1)
+    ElMessage.success('删除成功')
+  } catch {
+    // 用户取消
+  }
+}
 </script>
 
 <style scoped>

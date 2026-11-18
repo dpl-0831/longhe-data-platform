@@ -6,7 +6,7 @@
  * 1. 左侧：头像卡片（头像 + 姓名 + 角色 + 基本信息摘要）；
  * 2. 右侧：el-tabs 切换「基本资料」与「重置密码」两个表单。
  */
-import { reactive, ref } from 'vue'
+import { onUnmounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { UserFilled } from '@element-plus/icons-vue'
 import { useUserStore } from '@/store/user'
@@ -20,7 +20,7 @@ const activeTab = ref('base')
 const profile = reactive({
   name: '系统管理员',
   username: 'admin',
-  phone: '138 0013 8000',
+  phone: '13800138000',
   email: 'admin@agrismart.cn',
   role: '超级管理员',
   dept: '智慧农业事业部',
@@ -41,8 +41,14 @@ const baseForm = reactive({
 })
 
 const baseRules = {
-  name: [{ required: true, message: '请输入姓名', trigger: 'blur' }],
-  phone: [{ required: true, message: '请输入手机号', trigger: 'blur' }],
+  name: [
+    { required: true, message: '请输入姓名', trigger: 'blur' },
+    { pattern: /^[^\s]+$/, message: '姓名不能包含空格', trigger: ['change', 'blur'] }
+  ],
+  phone: [
+    { required: true, message: '请输入手机号', trigger: 'blur' },
+    { pattern: /^1[3-9]\d{9}$/, message: '手机号格式不正确（11 位，1 开头）', trigger: 'blur' }
+  ],
   email: [
     { required: true, message: '请输入邮箱', trigger: 'blur' },
     { type: 'email', message: '邮箱格式不正确', trigger: 'blur' }
@@ -82,10 +88,18 @@ const pwdRules = {
   oldPassword: [{ required: true, message: '请输入原密码', trigger: 'blur' }],
   newPassword: [
     { required: true, message: '请输入新密码', trigger: 'blur' },
-    { min: 6, message: '密码长度不能少于 6 位', trigger: 'blur' }
+    // 密码长度实时校验：change 随输入即时校验、blur 失焦兜底、提交时 validate() 统一再校验
+    { min: 6, message: '密码长度必须超过6位', trigger: ['change', 'blur'] }
   ],
-  confirmPassword: [{ required: true, validator: validateConfirm, trigger: 'blur' }]
+  confirmPassword: [{ required: true, validator: validateConfirm, trigger: ['change', 'blur'] }]
 }
+
+/** 提交中状态：防止双击重复提交 */
+const pwdSaving = ref(false)
+
+/** 模拟请求与跳转登录的定时器（组件卸载时必须清理） */
+let pwdTimer = null
+let logoutTimer = null
 
 /** 重置密码（模拟接口请求） */
 const handleChangePwd = () => {
@@ -98,15 +112,22 @@ const handleChangePwd = () => {
       return
     }
 
-    setTimeout(() => {
-      ElMessage.success('密码修改成功，请重新登录')
+    pwdSaving.value = true
+    pwdTimer = setTimeout(() => {
+      pwdSaving.value = false
       pwdFormRef.value?.resetFields()
+      ElMessage.success('密码修改成功，请重新登录')
+      // 稍作停留让用户看到提示，随后真登出：清除会话并刷新页面，路由守卫会引导至登录页
+      logoutTimer = setTimeout(() => userStore.logout(), 800)
     }, 600)
   })
 }
 
 /* ========== 4. 头像上传（本地预览模拟） ========== */
 const avatarInputRef = ref(null)
+
+/** 头像文件大小上限：5MB */
+const AVATAR_MAX_SIZE = 5 * 1024 * 1024
 
 /** 触发本地文件选择 */
 const triggerUpload = () => {
@@ -118,6 +139,20 @@ const handleAvatarChange = (event) => {
   const file = event.target.files?.[0]
   if (!file) return
 
+  // 类型兜底校验（accept 仅过滤文件选择器，拖拽等途径仍需校验）
+  if (!file.type.startsWith('image/')) {
+    ElMessage.error('仅支持上传图片文件')
+    event.target.value = ''
+    return
+  }
+
+  // 大小校验：超过 5MB 拒绝并清空选中，便于重新选择同一文件
+  if (file.size > AVATAR_MAX_SIZE) {
+    ElMessage.error('头像文件不能超过 5MB，请重新选择')
+    event.target.value = ''
+    return
+  }
+
   const reader = new FileReader()
   reader.onload = () => {
     profile.avatar = reader.result
@@ -125,6 +160,19 @@ const handleAvatarChange = (event) => {
   }
   reader.readAsDataURL(file)
 }
+
+/** 头像加载失败兜底：清空自定义头像，回退为默认图标 */
+const handleAvatarError = () => {
+  profile.avatar = ''
+}
+
+/** 组件卸载时清理密码提交相关定时器，避免卸载后仍触发登出跳转 */
+onUnmounted(() => {
+  clearTimeout(pwdTimer)
+  clearTimeout(logoutTimer)
+  pwdTimer = null
+  logoutTimer = null
+})
 </script>
 
 <template>
@@ -133,7 +181,13 @@ const handleAvatarChange = (event) => {
     <div class="avatar-card">
       <div class="avatar-wrap">
         <!-- 有自定义头像则显示图片，否则显示默认图标 -->
-        <img v-if="profile.avatar" class="avatar-img" :src="profile.avatar" alt="头像" />
+        <img
+          v-if="profile.avatar"
+          class="avatar-img"
+          :src="profile.avatar"
+          alt="头像"
+          @error="handleAvatarError"
+        />
         <el-icon v-else class="avatar-icon" :size="40"><UserFilled /></el-icon>
       </div>
 
@@ -253,7 +307,9 @@ const handleAvatarChange = (event) => {
             </el-form-item>
 
             <el-form-item>
-              <el-button class="primary-btn" @click="handleChangePwd">确认修改</el-button>
+              <el-button class="primary-btn" :loading="pwdSaving" @click="handleChangePwd">
+                确认修改
+              </el-button>
             </el-form-item>
           </el-form>
         </el-tab-pane>

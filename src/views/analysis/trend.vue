@@ -17,7 +17,9 @@
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Search } from '@element-plus/icons-vue'
-import * as echarts from 'echarts'
+import { init as echartsInit } from '@/utils/charts'
+import { logger } from '@/utils/logger'
+import { CHART_COLORS } from '@/utils/theme'
 
 /* ========== 1. 字典配置 ========== */
 /** 地块下拉选项 */
@@ -33,10 +35,22 @@ const quickRanges = [
 /** 指标图例与配色 */
 const metricLegend = ['温度', '湿度', '光照', 'CO₂']
 const metricColors = {
-  '温度': '#10b981', // 绿
+  '温度': CHART_COLORS.primary, // 绿
   '湿度': '#3b82f6', // 蓝
   '光照': '#f59e0b', // 橙
   'CO₂': '#8b5cf6' // 紫
+}
+
+/** 模拟请求延迟（ms）与单周期采样点数（集中配置，替代散落的魔法值） */
+const SIMULATE_DELAY_MS = 600
+/** 最长查询跨度（天）：超过即视为超出本月范围，阻止查询并提示 */
+const MAX_QUERY_DAYS = 30
+const POINT_COUNT = 24
+
+/** 地块基线偏移：由地块名派生、结果确定，使不同地块数据可区分（Mock 演示用） */
+const plotOffset = (plot) => {
+  const seed = [...String(plot)].reduce((sum, ch) => sum + ch.charCodeAt(0), 0)
+  return { temp: (seed % 7) - 3, humidity: (seed % 9) - 4 }
 }
 
 /* ========== 2. 工具函数：日期格式化 ========== */
@@ -48,19 +62,25 @@ const formatDate = (date) => {
   return `${y}-${m}-${d}`
 }
 
-/** 根据跨度生成 X 轴标签（点数固定 24 个） */
-const buildTimeAxis = (days) => {
+/** 根据跨度生成 X 轴标签（点数取 POINT_COUNT）；range=[start,end] 时锚定用户选择的区间而非今天 */
+const buildTimeAxis = (days, range) => {
   if (days === 1) {
     // 今天：按小时
-    return Array.from({ length: 24 }, (_, i) => `${String(i).padStart(2, '0')}:00`)
+    return Array.from(
+      { length: POINT_COUNT },
+      (_, i) => `${String(i).padStart(2, '0')}:00`
+    )
   }
 
-  // 多天：按日期（取跨度内等距的 24 个点）
-  const today = new Date()
-  return Array.from({ length: 24 }, (_, i) => {
-    const offset = Math.round((days - 1) * (i / 23))
-    const date = new Date(today)
-    date.setDate(today.getDate() - offset)
+  // 多天：按日期（取跨度内等距的采样点）；锚点 = 区间终点（未传区间时兜底为今天）
+  let anchor = new Date()
+  if (range && range[0] && range[1]) {
+    anchor = new Date(range[1])
+  }
+  return Array.from({ length: POINT_COUNT }, (_, i) => {
+    const offset = Math.round((days - 1) * (i / (POINT_COUNT - 1)))
+    const date = new Date(anchor)
+    date.setDate(anchor.getDate() - offset)
     return `${formatDate(date).slice(5)}`
   })
 }
@@ -73,25 +93,26 @@ const randomBetween = (min, max) => Math.round((Math.random() * (max - min) + mi
 const jitter = () => (Math.random() - 0.5) * 6
 
 /**
- * 根据时间范围生成 24 个时间点的 Mock 数据
- * 温度/湿度走正弦昼夜规律，光照/CO₂ 带随机波动
+ * 根据时间范围与地块生成一个周期的 Mock 数据
+ * 温度/湿度走正弦昼夜规律并叠加地块基线偏移，光照/CO₂ 带随机波动
  */
-function generateTrendData(days) {
-  const timeAxis = buildTimeAxis(days)
+function generateTrendData(days, plot, range) {
+  const timeAxis = buildTimeAxis(days, range)
+  const offset = plotOffset(plot)
 
   const temperature = []
   const humidity = []
   const light = []
   const co2 = []
 
-  for (let i = 0; i < 24; i++) {
-    // 昼夜正弦曲线：温度 15~35，湿度 40~85
-    const phase = (i / 23) * Math.PI
+  for (let i = 0; i < POINT_COUNT; i++) {
+    // 昼夜正弦曲线：温度 15~35，湿度 40~85（叠加地块偏移）
+    const phase = (i / (POINT_COUNT - 1)) * Math.PI
     temperature.push(
-      Math.round((25 + Math.sin(phase) * 10 + jitter() * 0.4) * 10) / 10
+      Math.round((25 + offset.temp + Math.sin(phase) * 10 + jitter() * 0.4) * 10) / 10
     )
     humidity.push(
-      Math.round((62 - Math.sin(phase) * 22 + jitter() * 0.6) * 10) / 10
+      Math.round((62 + offset.humidity - Math.sin(phase) * 22 + jitter() * 0.6) * 10) / 10
     )
     // 光照：白天高、夜间低，范围 0~1800
     light.push(Math.round(Math.max(0, Math.sin(phase) * 1750 + jitter() * 30)))
@@ -104,32 +125,50 @@ function generateTrendData(days) {
 
 /**
  * 根据数据计算极值统计
- * 返回最高温度、最低湿度、平均光照、平均 CO₂ 及其对应时间
+ * 返回最高温度、最低湿度、平均光照、平均 CO₂ 及周期对比所需的当前/上一周期均值
+ * @param {object} data 当前周期数据
+ * @param {object} [prev] 上一周期数据（缺省时按当前周期兜底）
  */
-function computeStats(data) {
+function computeStats(data, prev) {
+  // 边界防御：数据为空时返回占位值，避免空数组产出 Infinity / NaN
+  if (!data || !data.temperature || data.temperature.length === 0) {
+    return {
+      maxTemperature: { value: '-', time: '--' },
+      minHumidity: { value: '-', time: '--' },
+      avgLight: '-',
+      avgCo2: '-',
+      avgTemperature: '-',
+      avgHumidity: '-',
+      prevAvgTemperature: '-',
+      prevAvgHumidity: '-'
+    }
+  }
+
   const findMaxTime = (arr) => {
     const max = Math.max(...arr)
-    return { value: max, index: arr.indexOf(max), time: data.timeAxis[arr.indexOf(max)] }
+    return { value: max, time: data.timeAxis[arr.indexOf(max)] }
   }
   const findMinTime = (arr) => {
     const min = Math.min(...arr)
-    return { value: min, index: arr.indexOf(min), time: data.timeAxis[arr.indexOf(min)] }
+    return { value: min, time: data.timeAxis[arr.indexOf(min)] }
   }
-  const average = (arr) => Math.round((arr.reduce((sum, v) => sum + v, 0) / arr.length) * 10) / 10
+  const average = (arr) =>
+    arr.length
+      ? Math.round((arr.reduce((sum, v) => sum + v, 0) / arr.length) * 10) / 10
+      : 0
 
-  const highTemp = findMaxTime(data.temperature)
-  const lowHumidity = findMinTime(data.humidity)
-  const avgLight = average(data.light)
-  const avgCo2 = average(data.co2)
+  const hasPrev = prev && prev.temperature && prev.temperature.length > 0
 
   return {
-    maxTemperature: { value: highTemp.value, time: highTemp.time },
-    minHumidity: { value: lowHumidity.value, time: lowHumidity.time },
-    avgLight,
-    avgCo2,
-    // 周期对比用：当前周期与上一周期的平均温度
+    maxTemperature: findMaxTime(data.temperature),
+    minHumidity: findMinTime(data.humidity),
+    avgLight: average(data.light),
+    avgCo2: average(data.co2),
+    // 周期对比：当前 / 上一周期均值全部由真实序列计算，不再使用写死的偏移量
     avgTemperature: average(data.temperature),
-    prevAvgTemperature: Math.round((average(data.temperature) - 2.6 + jitter() * 0.3) * 10) / 10
+    avgHumidity: average(data.humidity),
+    prevAvgTemperature: hasPrev ? average(prev.temperature) : average(data.temperature),
+    prevAvgHumidity: hasPrev ? average(prev.humidity) : average(data.humidity)
   }
 }
 
@@ -144,12 +183,20 @@ const filter = reactive({
 /** 数据加载中 */
 const loading = ref(false)
 
-/** 趋势数据（初始为近 7 天） */
-const trendData = ref(generateTrendData(7))
-/** 统计结果 */
-const stats = computed(() => computeStats(trendData.value))
+/** 查询延迟定时器（组件卸载时清理，避免回调作用于已销毁页面） */
+let searchTimer = null
 
-/** 应用快捷时间按钮：同步日期范围并刷新 */
+/** 趋势数据（初始为近 7 天）：current 当前周期 / prev 上一周期 */
+const trendData = ref({
+  current: generateTrendData(7, '1 号大棚'),
+  prev: generateTrendData(7, '1 号大棚')
+})
+/** 统计结果（含周期对比均值） */
+const stats = computed(() =>
+  computeStats(trendData.value.current, trendData.value.prev)
+)
+
+/** 应用快捷时间按钮：同步日期范围 */
 const applyQuickRange = (days) => {
   filter.quick = days
   syncDateRange(days)
@@ -163,16 +210,77 @@ const syncDateRange = (days) => {
   filter.dateRange = [formatDate(start), formatDate(end)]
 }
 
-/** 查询：模拟请求延迟后刷新数据 */
+/** 由筛选条件解析采样天数：自定义日期范围优先，其次快捷周期（修复日期筛选不生效缺陷） */
+const resolveDays = () => {
+  const [start, end] = filter.dateRange || []
+  if (start && end) {
+    const days = Math.round((new Date(end) - new Date(start)) / 86400000) + 1
+    return Math.min(Math.max(days, 1), 30)
+  }
+  return filter.quick
+}
+
+/** 按当前筛选条件（地块 + 时间范围）重新生成当前与上一周期数据 */
+const refreshData = () => {
+  const days = resolveDays()
+  const plot = filter.plot
+  const range = filter.dateRange
+
+  // 上一周期 = 当前区间起点往前推一个完整周期（修复此前 prev 同样锚定今天导致的对比区间重叠）
+  let prevRange = null
+  if (range && range[0] && range[1]) {
+    const prevEnd = new Date(range[0])
+    prevEnd.setDate(prevEnd.getDate() - 1)
+    const prevStart = new Date(prevEnd)
+    prevStart.setDate(prevEnd.getDate() - (days - 1))
+    prevRange = [formatDate(prevStart), formatDate(prevEnd)]
+  }
+
+  trendData.value = {
+    current: generateTrendData(days, plot, range),
+    prev: generateTrendData(days, plot, prevRange)
+  }
+}
+
+/** 查询：模拟请求延迟后按筛选条件刷新数据（含埋点与失败兜底） */
 const handleSearch = () => {
+  // 最长只能查询本月（30 天）跨度：选区 >= 31 天时提示并阻止本次查询
+  const [start, end] = filter.dateRange || []
+  if (start && end) {
+    const span = Math.round((new Date(end) - new Date(start)) / 86400000) + 1
+    if (span > MAX_QUERY_DAYS) {
+      ElMessage.warning(
+        `时间范围过长（${span} 天）：最多只能查询本月（${MAX_QUERY_DAYS} 天）内的环境数据，请缩小时间范围`
+      )
+      logger.warn('trend.query.rejected', { start, end, span })
+      return
+    }
+  }
+
   loading.value = true
-  setTimeout(() => {
-    trendData.value = generateTrendData(filter.quick)
-    renderTrendChart()
-    renderCompareChart()
-    loading.value = false
-    ElMessage.success('数据已刷新')
-  }, 600)
+  const startedAt = Date.now()
+  logger.info('trend.query.start', { plot: filter.plot, days: resolveDays() })
+
+  clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => {
+    try {
+      refreshData()
+      renderTrendChart()
+      renderCompareChart()
+      logger.info('trend.query.done', {
+        plot: filter.plot,
+        days: resolveDays(),
+        points: trendData.value.current.temperature.length,
+        durationMs: Date.now() - startedAt
+      })
+      ElMessage.success('数据已刷新')
+    } catch (error) {
+      logger.error('trend.query.failed', { message: error?.message })
+      ElMessage.error('数据刷新失败，请稍后重试')
+    } finally {
+      loading.value = false
+    }
+  }, SIMULATE_DELAY_MS)
 }
 
 /* ========== 5. ECharts：趋势折线图 ========== */
@@ -184,10 +292,10 @@ function buildTrendOption(data) {
   return {
     tooltip: {
       trigger: 'axis',
-      axisPointer: { lineStyle: { color: '#e5e7eb' } },
+      axisPointer: { lineStyle: { color: CHART_COLORS.divider } },
       backgroundColor: 'rgba(255, 255, 255, 0.96)',
-      borderColor: '#e5e7eb',
-      textStyle: { color: '#111827', fontSize: 12 },
+      borderColor: CHART_COLORS.divider,
+      textStyle: { color: CHART_COLORS.textPrimary, fontSize: 12 },
       extraCssText: 'box-shadow: 0 8px 24px rgba(0,0,0,0.06); border-radius: 8px;'
     },
     legend: {
@@ -197,16 +305,16 @@ function buildTrendOption(data) {
       itemWidth: 8,
       itemHeight: 8,
       itemGap: 26,
-      textStyle: { color: '#6b7280', fontSize: 12 }
+      textStyle: { color: CHART_COLORS.textSecondary, fontSize: 12 }
     },
     grid: { left: 8, right: 8, top: 48, bottom: 8, containLabel: true },
     xAxis: {
       type: 'category',
       boundaryGap: false,
       data: data.timeAxis,
-      axisLine: { lineStyle: { color: '#e5e7eb' } }, // 坐标轴极浅
+      axisLine: { lineStyle: { color: CHART_COLORS.divider } }, // 坐标轴极浅
       axisTick: { show: false },
-      axisLabel: { color: '#9ca3af', fontSize: 11 }
+      axisLabel: { color: CHART_COLORS.textLight, fontSize: 11 }
     },
     yAxis: [
       {
@@ -214,22 +322,22 @@ function buildTrendOption(data) {
         type: 'value',
         max: 100,
         name: '温度 / 湿度',
-        nameTextStyle: { color: '#9ca3af', fontSize: 11 },
+        nameTextStyle: { color: CHART_COLORS.textLight, fontSize: 11 },
         splitLine: { show: false }, // 隐藏网格线
         axisLine: { show: false },
         axisTick: { show: false },
-        axisLabel: { color: '#9ca3af', fontSize: 11 }
+        axisLabel: { color: CHART_COLORS.textLight, fontSize: 11 }
       },
       {
         // 右轴：光照 / CO₂（0-2000）
         type: 'value',
         max: 2000,
         name: '光照 / CO₂',
-        nameTextStyle: { color: '#9ca3af', fontSize: 11 },
+        nameTextStyle: { color: CHART_COLORS.textLight, fontSize: 11 },
         splitLine: { show: false },
         axisLine: { show: false },
         axisTick: { show: false },
-        axisLabel: { color: '#9ca3af', fontSize: 11 }
+        axisLabel: { color: CHART_COLORS.textLight, fontSize: 11 }
       }
     ],
     series: [
@@ -277,7 +385,7 @@ function buildTrendOption(data) {
 
 /** 重绘趋势图 */
 const renderTrendChart = () => {
-  trendChart?.setOption(buildTrendOption(trendData.value))
+  trendChart?.setOption(buildTrendOption(trendData.value.current))
 }
 
 /* ========== 6. ECharts：周期对比柱状图 ========== */
@@ -293,8 +401,8 @@ function buildCompareOption(stat) {
       trigger: 'axis',
       axisPointer: { type: 'shadow' },
       backgroundColor: 'rgba(255, 255, 255, 0.96)',
-      borderColor: '#e5e7eb',
-      textStyle: { color: '#111827', fontSize: 12 },
+      borderColor: CHART_COLORS.divider,
+      textStyle: { color: CHART_COLORS.textPrimary, fontSize: 12 },
       extraCssText: 'box-shadow: 0 8px 24px rgba(0,0,0,0.06); border-radius: 8px;'
     },
     legend: {
@@ -304,15 +412,15 @@ function buildCompareOption(stat) {
       itemWidth: 8,
       itemHeight: 8,
       itemGap: 20,
-      textStyle: { color: '#6b7280', fontSize: 12 }
+      textStyle: { color: CHART_COLORS.textSecondary, fontSize: 12 }
     },
     grid: { left: 8, right: 8, top: 40, bottom: 8, containLabel: true },
     xAxis: {
       type: 'category',
       data: categories,
-      axisLine: { lineStyle: { color: '#e5e7eb' } },
+      axisLine: { lineStyle: { color: CHART_COLORS.divider } },
       axisTick: { show: false },
-      axisLabel: { color: '#9ca3af', fontSize: 12 }
+      axisLabel: { color: CHART_COLORS.textLight, fontSize: 12 }
     },
     yAxis: {
       type: 'value',
@@ -320,27 +428,22 @@ function buildCompareOption(stat) {
       splitLine: { show: false },
       axisLine: { show: false },
       axisTick: { show: false },
-      axisLabel: { color: '#9ca3af', fontSize: 11 }
+      axisLabel: { color: CHART_COLORS.textLight, fontSize: 11 }
     },
     series: [
       {
         name: '当前周期',
         type: 'bar',
         barWidth: 18,
-        itemStyle: { color: '#10b981', borderRadius: [6, 6, 0, 0] }, // 浅绿
-        data: [stat.avgTemperature, Math.round(trendData.value.humidity.reduce((s, v) => s + v, 0) / 24)]
+        itemStyle: { color: CHART_COLORS.primary, borderRadius: [6, 6, 0, 0] }, // 浅绿
+        data: [stat.avgTemperature, stat.avgHumidity]
       },
       {
         name: '上一周期',
         type: 'bar',
         barWidth: 18,
-        itemStyle: { color: '#d1d5db', borderRadius: [6, 6, 0, 0] }, // 浅灰
-        data: [
-          stat.prevAvgTemperature,
-          Math.round(
-            (trendData.value.humidity.reduce((s, v) => s + v, 0) / 24) + 4
-          )
-        ]
+        itemStyle: { color: CHART_COLORS.axis, borderRadius: [6, 6, 0, 0] }, // 浅灰
+        data: [stat.prevAvgTemperature, stat.prevAvgHumidity]
       }
     ]
   }
@@ -352,26 +455,41 @@ const renderCompareChart = () => {
 }
 
 /* ========== 7. 生命周期：初始化 / 销毁 / 自适应 ========== */
+let resizeTimer = null
+
+/** 自适应（150ms 防抖，拖动窗口期间避免频繁重排） */
 const handleResize = () => {
-  trendChart?.resize()
-  compareChart?.resize()
+  clearTimeout(resizeTimer)
+  resizeTimer = setTimeout(() => {
+    trendChart?.resize()
+    compareChart?.resize()
+  }, 150)
 }
 
 onMounted(() => {
   // 默认日期范围：近 7 天
   syncDateRange(7)
 
-  trendChart = echarts.init(trendChartRef.value)
-  compareChart = echarts.init(compareChartRef.value)
+  try {
+    // 容器判空 + 失败可观测：初始化异常记入日志，等待上报端点接入
+    trendChart = trendChartRef.value ? echartsInit(trendChartRef.value) : null
+    compareChart = compareChartRef.value ? echartsInit(compareChartRef.value) : null
+    if (!trendChart || !compareChart) throw new Error('图表容器未就绪')
 
-  renderTrendChart()
-  renderCompareChart()
+    renderTrendChart()
+    renderCompareChart()
+    logger.info('trend.chart.init', { ok: true })
+  } catch (error) {
+    logger.error('trend.chart.init.failed', { message: error?.message })
+  }
 
   window.addEventListener('resize', handleResize)
 })
 
 onUnmounted(() => {
   window.removeEventListener('resize', handleResize)
+  clearTimeout(resizeTimer)
+  clearTimeout(searchTimer)
   trendChart?.dispose()
   compareChart?.dispose()
   trendChart = null
@@ -543,12 +661,12 @@ onUnmounted(() => {
 .card-title {
   font-size: 16px;
   font-weight: 600;
-  color: #111827;
+  color: var(--text-primary);
 }
 
 .card-subtitle {
   font-size: 12px;
-  color: #9ca3af;
+  color: var(--text-placeholder);
 }
 
 /* ========== 1. 顶部筛选区 ========== */
@@ -567,7 +685,7 @@ onUnmounted(() => {
 
 .filter-label {
   font-size: 13px;
-  color: #6b7280;
+  color: var(--text-secondary);
   white-space: nowrap;
 }
 
@@ -577,7 +695,7 @@ onUnmounted(() => {
 
   :deep(.el-select__wrapper) {
     padding: 4px 14px;
-    background-color: #f5f5f6;
+    background-color: var(--bg-page);
     border-radius: 8px;
     box-shadow: none;
   }
@@ -588,7 +706,7 @@ onUnmounted(() => {
 
   :deep(.el-input__wrapper) {
     padding: 4px 14px;
-    background-color: #f5f5f6;
+    background-color: var(--bg-page);
     border-radius: 8px;
     box-shadow: none;
   }
@@ -598,16 +716,16 @@ onUnmounted(() => {
 .quick-group {
   :deep(.el-radio-button__inner) {
     padding: 8px 18px;
-    background-color: #f5f5f6;
+    background-color: var(--bg-page);
     border: none;
     border-radius: 8px;
-    color: #4b5563;
+    color: var(--text-regular);
     box-shadow: none;
   }
 
   :deep(.el-radio-button.is-active .el-radio-button__inner) {
     background-color: #ecfdf5;
-    color: #10b981;
+    color: var(--success);
     font-weight: 600;
     box-shadow: none;
   }
@@ -616,8 +734,8 @@ onUnmounted(() => {
 /* 查询按钮：黑底白字胶囊 */
 .search-btn {
   --el-button-text-color: #ffffff;
-  --el-button-bg-color: #111827;
-  --el-button-border-color: #111827;
+  --el-button-bg-color: var(--text-primary);
+  --el-button-border-color: var(--text-primary);
   --el-button-hover-text-color: #ffffff;
   --el-button-hover-bg-color: #000000;
   --el-button-hover-border-color: #000000;
@@ -652,7 +770,7 @@ onUnmounted(() => {
   justify-content: space-between;
   gap: 16px;
   padding: 15px 0;
-  border-bottom: 1px solid #f1f5f9;
+  border-bottom: 1px solid var(--border-light);
 
   &:last-child {
     border-bottom: none;
@@ -667,19 +785,19 @@ onUnmounted(() => {
 
 .stats-label {
   font-size: 13px;
-  color: #4b5563;
+  color: var(--text-regular);
 }
 
 .stats-time {
   font-size: 11px;
-  color: #9ca3af;
+  color: var(--text-placeholder);
 }
 
 /* 数字加粗 */
 .stats-value {
   font-size: 22px;
   font-weight: 700;
-  color: #111827;
+  color: var(--text-primary);
 }
 
 .stats-unit {
@@ -687,7 +805,7 @@ onUnmounted(() => {
   font-size: 12px;
   font-style: normal;
   font-weight: 400;
-  color: #9ca3af;
+  color: var(--text-placeholder);
 }
 
 /* 对比柱状图 */

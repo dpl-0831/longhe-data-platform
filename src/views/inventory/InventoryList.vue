@@ -59,20 +59,15 @@
 <script setup>
 import { ref, reactive, computed } from 'vue'
 import { useRouter } from 'vue-router'
+import { mockMaterials } from '@/mock/inventoryData'
 
 const router = useRouter()
 const categories = ['种子', '化肥', '农药', '地膜']
 
 const query = reactive({ keyword: '', category: '', onlyLow: false })
 
-const list = ref([
-  { name: '番茄种子', category: '种子', spec: '100g/袋', unit: '袋', stock: 120, threshold: 30 },
-  { name: '复合肥', category: '化肥', spec: '25kg/袋', unit: '袋', stock: 45, threshold: 50 },
-  { name: '尿素', category: '化肥', spec: '50kg/袋', unit: '袋', stock: 80, threshold: 20 },
-  { name: '吡虫啉', category: '农药', spec: '500ml/瓶', unit: '瓶', stock: 12, threshold: 10 },
-  { name: '多菌灵', category: '农药', spec: '1kg/袋', unit: '袋', stock: 6, threshold: 15 },
-  { name: '黑色地膜', category: '地膜', spec: '1.2m×500m', unit: '卷', stock: 30, threshold: 8 }
-])
+// 与出入库登记页同源：登记页扣减/增加库存后，本页数据同步变化
+const list = ref(mockMaterials)
 
 const filteredList = computed(() => list.value.filter(item => {
   const kw = query.keyword.trim()

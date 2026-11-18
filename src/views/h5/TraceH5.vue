@@ -4,7 +4,8 @@
  模块：消费者端（成员B）—— 纯 HTML/CSS 轻量实现，不依赖 Element Plus
 -->
 <template>
-  <div class="h5-wrap">
+  <!-- 按 route.query.code 查找快照；未命中展示空态（修复任意码展示同一数据的缺陷） -->
+  <div v-if="data" class="h5-wrap">
     <div class="h5-card">
       <!-- 顶部产品信息 -->
       <div class="header">
@@ -63,32 +64,35 @@
       </div>
     </div>
   </div>
+
+  <!-- 无效溯源码空态 -->
+  <div v-else class="h5-wrap">
+    <div class="h5-card">
+      <div class="header">
+        <div class="product-name">溯源码无效</div>
+        <div class="badge">一物一码 · 溯源</div>
+      </div>
+      <div class="section empty-tip">
+        未找到该溯源码对应的批次数据，请核对二维码后重试。
+      </div>
+      <div class="footer">
+        <span>智慧农业综合管理平台 · 消费者溯源</span>
+      </div>
+    </div>
+  </div>
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { computed } from 'vue'
+import { useRoute } from 'vue-router'
+import { traceSnapshots } from '@/mock/batchData'
 
-// 模拟溯源快照数据（扫码后按溯源配置项组装）
-const data = ref({
-  product: '草莓',
-  parcel: '草莓育苗棚',
-  park: '园区A区',
-  batchNo: 'PC-20260505-001',
-  date: '2026-05-05',
-  grade: '特级',
-  records: [
-    { time: '2026-02-20', text: '种苗定植，基质育苗' },
-    { time: '2026-03-15', text: '滴灌施肥，追施水溶肥' },
-    { time: '2026-04-10', text: '花期管理，环境控温控湿' },
-    { time: '2026-05-05', text: '人工采收，分级装箱' }
-  ],
-  env: [
-    { label: '温度', value: '22℃' },
-    { label: '湿度', value: '68%' },
-    { label: '光照', value: '18klx' },
-    { label: 'CO₂', value: '420ppm' }
-  ],
-  lab: { item: '有机磷类农药残留', result: '合格', value: '0.02 mg/kg' }
+const route = useRoute()
+
+// 按扫码携带的 code 读取对应批次快照；无效/缺失 code 返回 null 走空态
+const data = computed(() => {
+  const code = route.query.code
+  return traceSnapshots[Array.isArray(code) ? code[0] : code] || null
 })
 </script>
 
@@ -116,4 +120,5 @@ const data = ref({
 .env-l { font-size: 12px; color: #999; margin-top: 2px; }
 .report { background: #f7faf8; border-radius: 8px; padding: 4px 12px; }
 .footer { text-align: center; color: #bbb; font-size: 12px; padding: 16px; }
+.empty-tip { text-align: center; color: #999; font-size: 14px; padding: 32px 20px; }
 </style>

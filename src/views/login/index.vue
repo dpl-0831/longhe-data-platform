@@ -9,9 +9,11 @@
  * 交互：
  * 1. 使用 Element Plus 表单规则做非空校验；
  * 2. 点击登录后模拟登录延迟，校验三角色演示账号并写入角色登录态；
- * 3. 成功后按角色跳转各自专属首页（超管→工作台 / 主管→主管首页 / 农户→农户首页）。
+ * 3. 成功后按角色跳转各自专属首页（超管→工作台 / 主管→主管首页 / 农户→农户首页）；
+ * 4. 「记住用户名」仅将用户名持久化到 localStorage，任何情况下不存储密码；
+ *    登录请求进行中（loading）直接忽略重复提交，防止双击 / 回车连击。
  */
-import { reactive, ref } from 'vue'
+import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { User, Lock } from '@element-plus/icons-vue'
@@ -34,10 +36,29 @@ const form = reactive({
   remember: false
 })
 
-/** 非空校验规则 */
+/** 「记住用户名」localStorage 键名：仅存用户名，任何情况下不存密码 */
+const REMEMBER_KEY = 'rememberedUsername'
+
+// 回填已记住的用户名，勾选态同步恢复
+onMounted(() => {
+  const remembered = localStorage.getItem(REMEMBER_KEY)
+  if (remembered) {
+    form.username = remembered
+    form.remember = true
+  }
+})
+
+/** 校验规则：非空 + 用户名/密码长度实时校验（与个人中心重置密码同一口径） */
 const rules = {
-  username: [{ required: true, message: '请输入用户名', trigger: 'blur' }],
-  password: [{ required: true, message: '请输入密码', trigger: 'blur' }]
+  username: [
+    { required: true, message: '请输入用户名', trigger: 'blur' },
+    { max: 15, message: '用户名长度不能超过15字符', trigger: ['change', 'blur'] },
+    { pattern: /^[^\s]+$/, message: '用户名不能包含空格', trigger: ['change', 'blur'] }
+  ],
+  password: [
+    { required: true, message: '请输入密码', trigger: 'blur' },
+    { min: 6, message: '密码长度必须超过6位', trigger: ['change', 'blur'] }
+  ]
 }
 
 /**
@@ -67,6 +88,9 @@ const fillAccount = (acc) => {
  * 3. 成功后按角色跳转对应专属首页（超管→工作台，主管→主管首页，农户→农户首页）。
  */
 const handleLogin = async () => {
+  // loading 期间直接忽略重复提交，防止双击 / 回车连击触发多次登录
+  if (loading.value) return
+
   if (!formRef.value) return
 
   // 每次提交先清空上一次的错误提示
@@ -75,13 +99,21 @@ const handleLogin = async () => {
   // validate 校验失败会 reject，这里统一转为布尔值
   const valid = await formRef.value.validate().catch(() => false)
   if (!valid) {
-    loginError.value = '请完整填写用户名与密码'
+    loginError.value = '请检查用户名与密码（用户名不能超过15位，密码长度必须超过6位）'
     return
   }
 
   loading.value = true
   try {
     await userStore.login(form.username, form.password)
+
+    // 「记住用户名」：勾选时仅保存用户名，取消勾选则清除旧记录（绝不保存密码）
+    if (form.remember) {
+      localStorage.setItem(REMEMBER_KEY, form.username)
+    } else {
+      localStorage.removeItem(REMEMBER_KEY)
+    }
+
     ElMessage.success('登录成功，欢迎回来')
     // 按角色落地到差异化首页
     router.push(userStore.homePath)
@@ -199,9 +231,9 @@ const handleLogin = async () => {
             />
           </el-form-item>
 
-          <!-- 记住密码 / 忘记密码 -->
+          <!-- 记住用户名 / 忘记密码 -->
           <div class="options-row">
-            <el-checkbox v-model="form.remember">记住密码</el-checkbox>
+            <el-checkbox v-model="form.remember">记住用户名</el-checkbox>
             <el-button link class="forget-link" @click="ElMessage.info('请联系系统管理员重置密码')">忘记密码？</el-button>
           </div>
 
@@ -368,7 +400,7 @@ const handleLogin = async () => {
     }
   }
 
-  /* 记住密码 / 忘记密码 */
+  /* 记住用户名 / 忘记密码 */
   .login-error {
     margin-bottom: 12px;
   }

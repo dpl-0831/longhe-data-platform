@@ -167,8 +167,17 @@ const handleSave = () => {
       items.push({ id: Date.now(), ...form })
       ElMessage.success('新增成功')
     } else {
-      const target = items.find((i) => i.id === editingId.value)
-      if (target) Object.assign(target, form)
+      // 编辑：先校验目标存在与键值唯一，未命中不得提示成功（杜绝假成功）
+      const idx = items.findIndex((i) => i.id === editingId.value)
+      if (idx === -1) {
+        ElMessage.error('字典项不存在，保存失败')
+        return
+      }
+      if (items.some((i, k) => k !== idx && i.value === form.value)) {
+        ElMessage.error('该键值已存在')
+        return
+      }
+      Object.assign(items[idx], form)
       ElMessage.success('保存成功')
     }
 
