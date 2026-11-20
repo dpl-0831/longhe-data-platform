@@ -17,6 +17,6 @@ export const mockMaterials = [
 /** 出入库流水（单源：登记页离开再返回不丢记录） */
 export const mockInventoryRecords = [
   { time: '2026-05-20 09:00', type: '出库', material: '吡虫啉', qty: 5, party: '王工人', operator: '刘念' },
-  { time: '2026-05-15 14:30', type: '入库', material: '复合肥', qty: 30, party: '农资商贸公司', operator: '戴佩利' },
+  { time: '2026-05-15 14:30', type: '入库', material: '复合肥', qty: 30, party: '农资商贸公司', operator: '刘念' },
   { time: '2026-05-10 10:00', type: '出库', material: '尿素', qty: 10, party: '张农户', operator: '刘念' }
 ]

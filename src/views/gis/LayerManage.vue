@@ -47,14 +47,38 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 
-const layers = ref([
+const DEFAULT_LAYERS = [
   { name: '地块图层', category: '底图', visible: true, opacity: 100 },
   { name: '设备图层', category: '实时数据', visible: true, opacity: 80 },
   { name: '气象图层', category: '实时数据', visible: false, opacity: 60 },
   { name: '遥感影像图层', category: '底图', visible: true, opacity: 90 }
-])
+]
+
+/** D-03 修复：图层配置持久化到 localStorage，刷新页面后保留开关与透明度 */
+const STORAGE_KEY = 'agri_layer_config'
+
+function loadLayers() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(STORAGE_KEY))
+    if (Array.isArray(raw) && raw.length === DEFAULT_LAYERS.length) {
+      return DEFAULT_LAYERS.map((d, i) => ({
+        ...d,
+        visible: typeof raw[i].visible === 'boolean' ? raw[i].visible : d.visible,
+        opacity: Number.isFinite(raw[i].opacity) ? raw[i].opacity : d.opacity
+      }))
+    }
+  } catch { /* 存储损坏时回退默认配置 */ }
+  return DEFAULT_LAYERS.map(d => ({ ...d }))
+}
+
+const layers = ref(loadLayers())
+
+// 任意开关/透明度变化即写入本地存储
+watch(layers, val => {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(val.map(l => ({ name: l.name, visible: l.visible, opacity: l.opacity }))))
+}, { deep: true })
 </script>
 
 <style scoped>

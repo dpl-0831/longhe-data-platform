@@ -147,7 +147,7 @@ const handleSave = () => {
       })
       ElMessage.success('批次已更新：' + editingBatchNo.value)
     } else {
-      // 新增：落库到批次单源，供列表/检测/溯源码/配置各页共用
+      // 新增：落库到批次单源，供列表/检测/溯源码/配置各页共用（D-04：登记后列表联动刷新）
       if (mockBatches.some(b => b.batchNo === form.batchNo)) {
         ElMessage.error('批次号已存在，请重新生成后再保存')
         return

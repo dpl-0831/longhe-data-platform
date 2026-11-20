@@ -170,10 +170,16 @@ const openEdit = row => {
   staffVisible.value = true
 }
 
-/** 保存：校验通过后按模式写回共享数组，未命中目标时报错不误报成功 */
+/** 保存：必填校验 → 姓名查重（D-01）→ 按模式写回共享数组，未命中目标时报错不误报成功 */
 const handleSave = () => {
   staffFormRef.value?.validate(valid => {
     if (!valid) return
+    // 姓名查重：排除自身（编辑场景），防止重复录入同一人
+    const dup = staffList.value.find(s => s.name === staffForm.name && s.id !== editingId.value)
+    if (dup) {
+      ElMessage.error(`人员已存在：${dup.name}（${dup.no}），请勿重复录入`)
+      return
+    }
     if (editingId.value) {
       const idx = staffList.value.findIndex(s => s.id === editingId.value)
       if (idx === -1) {

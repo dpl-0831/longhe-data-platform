@@ -4,8 +4,8 @@
  模块：消费者端（成员B）—— 纯 HTML/CSS 轻量实现，不依赖 Element Plus
 -->
 <template>
-  <!-- 按 route.query.code 查找快照；未命中展示空态（修复任意码展示同一数据的缺陷） -->
-  <div v-if="data" class="h5-wrap">
+  <!-- 按扫码携带的 code（兼容 batch）查找快照；未命中提示并回退默认溯源信息（D-02：容错不白屏） -->
+  <div class="h5-wrap">
     <div class="h5-card">
       <!-- 顶部产品信息 -->
       <div class="header">
@@ -16,6 +16,9 @@
       <div class="trusted">
         <span class="dot"></span> 本溯源码已通过区块链存证（防篡改）
       </div>
+
+      <!-- 无效批次参数提示（D-02：容错回退，不白屏） -->
+      <div v-if="invalidTip" class="invalid-tip">{{ invalidTip }}</div>
 
       <!-- 产地信息 -->
       <section class="section">
@@ -64,22 +67,6 @@
       </div>
     </div>
   </div>
-
-  <!-- 无效溯源码空态 -->
-  <div v-else class="h5-wrap">
-    <div class="h5-card">
-      <div class="header">
-        <div class="product-name">溯源码无效</div>
-        <div class="badge">一物一码 · 溯源</div>
-      </div>
-      <div class="section empty-tip">
-        未找到该溯源码对应的批次数据，请核对二维码后重试。
-      </div>
-      <div class="footer">
-        <span>智慧农业综合管理平台 · 消费者溯源</span>
-      </div>
-    </div>
-  </div>
 </template>
 
 <script setup>
@@ -89,11 +76,21 @@ import { traceSnapshots } from '@/mock/batchData'
 
 const route = useRoute()
 
-// 按扫码携带的 code 读取对应批次快照；无效/缺失 code 返回 null 走空态
-const data = computed(() => {
-  const code = route.query.code
-  return traceSnapshots[Array.isArray(code) ? code[0] : code] || null
+const DEFAULT_KEY = 'PC-20260505-001'
+
+/* 扫码携带参数：优先 code（溯源码），兼容 batch（批次号，测试报告用例地址） */
+const traceParam = computed(() => {
+  const v = route.query.code ?? route.query.batch
+  return Array.isArray(v) ? (v[0] ?? '') : (v ?? '')
 })
+
+/* D-02 修复：参数无效时提示并回退默认溯源信息，不白屏 */
+const invalidTip = computed(() => {
+  const b = traceParam.value
+  return b && !traceSnapshots[b] ? '二维码无效或批次不存在，已为您展示默认溯源信息' : ''
+})
+
+const data = computed(() => traceSnapshots[traceParam.value] || traceSnapshots[DEFAULT_KEY])
 </script>
 
 <style scoped>
@@ -104,6 +101,7 @@ const data = computed(() => {
 .badge { display: inline-block; margin-top: 8px; background: rgba(255,255,255,.2); border-radius: 20px; padding: 3px 12px; font-size: 12px; }
 .trusted { display: flex; align-items: center; gap: 6px; padding: 10px 20px; background: #eef8f1; color: #2f8f5b; font-size: 13px; }
 .trusted .dot { width: 8px; height: 8px; border-radius: 50%; background: #2f8f5b; }
+.invalid-tip { padding: 10px 20px; background: #fdf3f0; color: #e6a23c; font-size: 13px; border-bottom: 1px solid #f7e6dc; }
 .section { padding: 16px 20px; border-bottom: 1px solid #f0f0f0; }
 .section-title { font-size: 15px; font-weight: 600; color: #333; margin-bottom: 12px; }
 .kv { display: flex; justify-content: space-between; padding: 6px 0; font-size: 14px; color: #666; }

@@ -77,7 +77,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed } from 'vue'
+import { ref, reactive, computed, nextTick } from 'vue'
 import { ElMessage } from 'element-plus'
 import { mockMaterials, mockInventoryRecords } from '@/mock/inventoryData'
 
@@ -133,6 +133,9 @@ const resetForm = () => {
   form.operator = ''
   form.time = ''
   form.remark = ''
+  // 重置后清掉上一次的校验提示，避免空表单立刻显示“请选择物资”红字
+  nextTick(() => formRef.value?.clearValidate())
+  setTimeout(() => formRef.value?.clearValidate(), 250)
 }
 </script>
 
