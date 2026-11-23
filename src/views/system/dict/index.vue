@@ -11,6 +11,20 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Search, Plus } from '@element-plus/icons-vue'
 
 /* ========== 1. Mock 字典分类数据 ========== */
+/**
+ * 字典引用映射：每个字典分类（code 键）正被哪些业务模块消费。
+ * 业务模块按「字典标签 / 分类语义」取值消费（如种植计划的作物名、
+ * 告警中心的等级与处理结果选项），删除分类下任意字典项都会造成
+ * 下游模块取值缺失，故按分类维度统一拦截。
+ */
+const DICT_REF_MAP = {
+  sys_crop: ['种植计划（planData）', '地块管理（parcelData）', '溯源批次（batchData）'],
+  sys_device_model: ['设备管理（deviceData）', 'GIS 设备图层（gis）'],
+  sys_area: ['地块管理（parcelData）', '农事任务（taskData）', '告警中心（alertData）'],
+  sys_alert_level: ['告警中心（alertData）', '告警规则（AlertRules）', '园区工作台（ManagerHome）'],
+  sys_handle_result: ['告警中心处理弹窗（alertData）', '告警列表归档（AlertList）']
+}
+
 const categoryList = ref([
   {
     id: 'crop',
@@ -185,8 +199,15 @@ const handleSave = () => {
   })
 }
 
-/** 删除字典项（二次确认） */
+/** 删除字典项（引用检查 + 二次确认） */
 const handleDelete = (row) => {
+  // 引用检查：当前分类正被其他业务模块消费时，禁止删除其下任意字典项
+  const refModules = DICT_REF_MAP[activeCategory.value.code]
+  if (refModules && refModules.length) {
+    ElMessage.warning(`该字典项正被 ${refModules.join('、')} 引用，无法删除`)
+    return
+  }
+
   ElMessageBox.confirm(`确定要删除字典项「${row.label}」吗？`, '删除确认', {
     confirmButtonText: '确定',
     cancelButtonText: '取消',

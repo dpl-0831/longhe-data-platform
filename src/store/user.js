@@ -115,6 +115,9 @@ export const useUserStore = defineStore('user', () => {
           username: initialSession.username,
           nickname: initialSession.nickname,
           avatar: initialSession.avatar,
+          phone: initialSession.phone || '',
+          email: initialSession.email || '',
+          intro: initialSession.intro || '',
           role: initialSession.role,
           parks: initialSession.parks,
           plots: initialSession.plots
@@ -185,6 +188,29 @@ export const useUserStore = defineStore('user', () => {
   }
 
   /**
+   * 更新当前用户资料（个人中心「保存资料 / 更换头像」写回）
+   * 1. 合并资料字段到内存 userInfo（顶栏昵称、头像读取本仓库，保存后自动同步）；
+   * 2. 同步重写 localStorage 会话载荷并重新签名（沿用 login 的持久化写法），
+   *    保证刷新页面后资料不丢失，且签名校验仍能通过。
+   * @param {object} patch 资料字段（nickname / avatar / phone / email / intro 等）
+   */
+  function updateProfile(patch) {
+    if (!userInfo.value || !patch) return
+    userInfo.value = { ...userInfo.value, ...patch }
+
+    // 持久化同步：载荷变化后必须重新签名，否则刷新时签名校验不通过会被判为篡改
+    const raw = localStorage.getItem(SESSION_KEY)
+    if (!raw) return
+    try {
+      const payload = { ...JSON.parse(raw), ...patch }
+      localStorage.setItem(SESSION_KEY, JSON.stringify(payload))
+      localStorage.setItem(SESSION_SIG_KEY, signSession(payload))
+    } catch {
+      // 载荷损坏时不动持久化，内存态仍生效（守卫校验失败会兜底重建会话）
+    }
+  }
+
+  /**
    * 会话有效性校验（路由守卫每次导航调用）
    * 重新读取并校验签名/过期/角色白名单：
    * - 校验通过且令牌变化（例如重新登录）→ 同步内存态；
@@ -203,6 +229,9 @@ export const useUserStore = defineStore('user', () => {
         username: payload.username,
         nickname: payload.nickname,
         avatar: payload.avatar,
+        phone: payload.phone || '',
+        email: payload.email || '',
+        intro: payload.intro || '',
         role: payload.role,
         parks: payload.parks,
         plots: payload.plots
@@ -250,6 +279,7 @@ export const useUserStore = defineStore('user', () => {
     homePath,
     isLoggedIn,
     login,
+    updateProfile,
     validateSession,
     verifyPassword,
     resetAuth,

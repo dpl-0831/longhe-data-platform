@@ -17,14 +17,18 @@ const userStore = useUserStore()
 /** Tabs 当前激活项：base 基本资料 / password 重置密码 */
 const activeTab = ref('base')
 
+/** 基础信息优先取 user store（登录态载荷），store 缺省时回退为演示默认值 */
+const storeInfo = userStore.userInfo
+
 const profile = reactive({
-  name: '系统管理员',
-  username: 'admin',
-  phone: '13800138000',
-  email: 'admin@agrismart.cn',
+  name: storeInfo?.nickname || '系统管理员',
+  username: storeInfo?.username || 'admin',
+  phone: storeInfo?.phone || '13800138000',
+  email: storeInfo?.email || 'admin@agrismart.cn',
   role: '超级管理员',
   dept: '智慧农业事业部',
-  intro: '负责园区设备接入、告警处理与系统运维。'
+  intro: storeInfo?.intro || '负责园区设备接入、告警处理与系统运维。',
+  avatar: storeInfo?.avatar || ''
 })
 
 /** 最近登录时间（只读展示） */
@@ -46,12 +50,12 @@ const baseRules = {
     { pattern: /^[^\s]+$/, message: '姓名不能包含空格', trigger: ['change', 'blur'] }
   ],
   phone: [
-    { required: true, message: '请输入手机号', trigger: 'blur' },
-    { pattern: /^1[3-9]\d{9}$/, message: '手机号格式不正确（11 位，1 开头）', trigger: 'blur' }
+    { required: true, message: '请输入手机号', trigger: ['change', 'blur'] },
+    { pattern: /^1[3-9]\d{9}$/, message: '手机号格式不正确（11 位，1 开头）', trigger: ['change', 'blur'] }
   ],
   email: [
-    { required: true, message: '请输入邮箱', trigger: 'blur' },
-    { type: 'email', message: '邮箱格式不正确', trigger: 'blur' }
+    { required: true, message: '请输入邮箱', trigger: ['change', 'blur'] },
+    { pattern: /^[\w.%+-]+@[\w-]+(\.[\w-]+)+$/, message: '邮箱格式不正确（如 admin@agrismart.cn）', trigger: ['change', 'blur'] }
   ]
 }
 
@@ -61,6 +65,14 @@ const handleSaveBase = () => {
     if (!valid) return
 
     Object.assign(profile, baseForm)
+    // 写回 user store：姓名映射为昵称（顶栏展示字段），手机号 / 邮箱 / 简介
+    // 同步写入仓库并持久化，顶栏昵称与刷新后的资料自动保持一致
+    userStore.updateProfile({
+      nickname: baseForm.name,
+      phone: baseForm.phone,
+      email: baseForm.email,
+      intro: baseForm.intro
+    })
     ElMessage.success('基本资料已保存')
   })
 }
@@ -156,6 +168,8 @@ const handleAvatarChange = (event) => {
   const reader = new FileReader()
   reader.onload = () => {
     profile.avatar = reader.result
+    // 头像同步写回 user store 并持久化，顶栏头像随之更新
+    userStore.updateProfile({ avatar: reader.result })
     ElMessage.success('头像已更新')
   }
   reader.readAsDataURL(file)
