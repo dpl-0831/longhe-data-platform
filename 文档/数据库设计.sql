@@ -76,7 +76,7 @@ CREATE TABLE `sys_user` (
 CREATE TABLE `sys_role` (
   `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '角色 id',
   `tenant_id` VARCHAR(32) NOT NULL DEFAULT 'default' COMMENT '租户 ID（轻量多租户预留，本期均为 default）',
-  `code` VARCHAR(50) NOT NULL COMMENT 'super_admin/park_manager/farmer',
+  `code` VARCHAR(50) NOT NULL COMMENT 'super_admin/park_manager/farmer/regulator',
   `name` VARCHAR(50) NOT NULL COMMENT '角色中文名',
   `description` VARCHAR(200) NULL DEFAULT NULL COMMENT '角色描述',
   `fixed` TINYINT(1) NOT NULL DEFAULT 0 COMMENT '内置角色不可删',

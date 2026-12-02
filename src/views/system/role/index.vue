@@ -121,25 +121,13 @@ const roleList = ref([
   },
   {
     id: 'r3',
-    name: '技术员',
-    description: '负责设备维护与故障处理',
-    fixed: false,
-    perms: [
-      'device', 'device:list', 'device:detail', 'device:control',
-      'analysis', 'analysis:trend',
-      'alert', 'alert:list',
-      'monitor', 'monitor:live'
-    ]
-  },
-  {
-    id: 'r4',
     name: '普通农户',
     description: '查看农事任务与基础数据',
     fixed: false,
     perms: ['dashboard', 'dashboard:overview', 'farm', 'farm:task', 'farm:record']
   },
   {
-    id: 'r5',
+    id: 'r4',
     name: '监管人员',
     description: '只读查阅农药台账、采收批次与农残检测报告，不可修改与导出',
     fixed: false,

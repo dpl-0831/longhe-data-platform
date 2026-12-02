@@ -21,7 +21,7 @@ const logList = ref([
     operator: '系统管理员',
     ip: '192.168.1.102',
     module: '系统管理',
-    content: '新增用户「李娜」并分配角色「技术员」',
+    content: '新增用户「李娜」并分配角色「普通农户」',
     duration: 326,
     time: '2026-11-02 09:42:18',
     status: 'success'

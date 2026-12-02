@@ -44,7 +44,7 @@ export const mockUsers = [
     username: 'lina',
     name: '李娜',
     phone: '13766665520',
-    roles: ['技术员', '普通农户'],
+    roles: ['普通农户'],
     enabled: true,
     password: '123456',
     createdAt: '2025-03-02 09:45:27'
@@ -64,7 +64,7 @@ export const mockUsers = [
     username: 'chenming',
     name: '陈明',
     phone: '13699998877',
-    roles: ['技术员'],
+    roles: ['监管人员'],
     enabled: true,
     password: '123456',
     createdAt: '2025-06-09 11:15:08'
