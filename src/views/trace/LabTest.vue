@@ -70,8 +70,8 @@
         <el-form-item label="限量标准" prop="standard"><el-input v-model="recordForm.standard" /></el-form-item>
         <el-form-item label="检测结果" prop="result">
           <el-radio-group v-model="recordForm.result">
-            <el-radio label="合格">合格</el-radio>
-            <el-radio label="不合格">不合格</el-radio>
+            <el-radio value="合格">合格</el-radio>
+            <el-radio value="不合格">不合格</el-radio>
           </el-radio-group>
         </el-form-item>
         <el-form-item label="报告上传">

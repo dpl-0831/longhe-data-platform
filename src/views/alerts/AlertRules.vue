@@ -48,7 +48,7 @@
         </el-form-item>
         <el-form-item label="告警级别">
           <el-radio-group v-model="form.level">
-            <el-radio-button v-for="l in ALERT_LEVELS" :key="l" :label="l">{{ l }}</el-radio-button>
+            <el-radio-button v-for="l in ALERT_LEVELS" :key="l" :value="l">{{ l }}</el-radio-button>
           </el-radio-group>
         </el-form-item>
 
@@ -56,8 +56,8 @@
         <el-form-item label="触发条件">
           <div class="cond-editor">
             <el-radio-group v-model="form.logic" size="small" style="margin-bottom: 8px">
-              <el-radio-button label="且">条件关系：且（并）</el-radio-button>
-              <el-radio-button label="或">条件关系：或（或）</el-radio-button>
+              <el-radio-button value="且">条件关系：且（并）</el-radio-button>
+              <el-radio-button value="或">条件关系：或（或）</el-radio-button>
             </el-radio-group>
             <div v-for="(c, i) in form.conditions" :key="i" class="cond-row">
               <el-select v-model="c.metric" style="width: 160px" @change="onMetricChange(c)">

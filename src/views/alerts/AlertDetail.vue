@@ -91,6 +91,12 @@ const opinion = ref('')
 
 /** 按 route.query.id 从共享数组取数，未命中保持 null（渲染空态） */
 const loadDetail = () => {
+  // 菜单“告警处理”直接进入本页时不带 id，先引导到列表选择，避免出现空白详情页
+  if (!route.query.id) {
+    ElMessage.info('请先在告警列表中选择要处理的告警')
+    router.replace('/alerts/list')
+    return
+  }
   detail.value = getAlertById(route.query.id)
   opinion.value = detail.value ? detail.value.opinion : ''
 }

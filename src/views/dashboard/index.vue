@@ -12,7 +12,7 @@
  * - window resize 时以 150ms 防抖调用 chart.resize() 自适应；
  * - onUnmounted 移除监听、清除防抖定时器并 dispose 销毁实例。
  */
-import { onMounted, onUnmounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref, markRaw } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
 import { init as echartsInit, linearGradient } from '@/utils/charts'
@@ -44,7 +44,7 @@ const kpiList = ref([
     label: '今日均温',
     value: '26.5',
     unit: '℃',
-    icon: Sunny,
+    icon: markRaw(Sunny),
     iconClass: 'kpi-icon--green',
     trend: '2.1%',
     trendType: 'up', // 绿色上升
@@ -54,7 +54,7 @@ const kpiList = ref([
     label: '土壤湿度',
     value: '65.0',
     unit: '%',
-    icon: Odometer,
+    icon: markRaw(Odometer),
     iconClass: 'kpi-icon--blue',
     trend: '3.4%',
     trendType: 'down', // 蓝色下降
@@ -64,7 +64,7 @@ const kpiList = ref([
     label: '设备总数',
     value: String(DEVICE_TOTAL_COUNT),
     unit: '台',
-    icon: Monitor,
+    icon: markRaw(Monitor),
     iconClass: 'kpi-icon--green',
     trend: '',
     trendType: '',
@@ -74,7 +74,7 @@ const kpiList = ref([
     label: '今日告警',
     value: String(todayAlertCount),
     unit: '条',
-    icon: Bell,
+    icon: markRaw(Bell),
     iconClass: 'kpi-icon--red',
     trend: '',
     trendType: '',
@@ -151,7 +151,8 @@ const initCharts = () => {
       itemHeight: 8,
       textStyle: { color: CHART_COLORS.textSecondary, fontSize: 12 }
     },
-    grid: { left: 8, right: 8, top: 44, bottom: 8, containLabel: true },
+    // ECharts 6 已废弃 grid.containLabel，改用 outerBoundsMode: 'same'（等价：网格收缩以容纳轴标签）
+    grid: { left: 8, right: 8, top: 44, bottom: 8, outerBoundsMode: 'same', outerBoundsContain: 'axisLabel' },
     xAxis: {
       type: 'category',
       boundaryGap: false,

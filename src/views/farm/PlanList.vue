@@ -37,8 +37,8 @@
           <div>
             <span>农事计划</span>
             <el-radio-group v-model="view" size="small" style="margin-left: 16px">
-              <el-radio-button label="list">列表视图</el-radio-button>
-              <el-radio-button label="calendar">日历视图</el-radio-button>
+              <el-radio-button value="list">列表视图</el-radio-button>
+              <el-radio-button value="calendar">日历视图</el-radio-button>
             </el-radio-group>
           </div>
           <el-button type="primary" @click="router.push('/farm/plans/edit')">+ 创建计划</el-button>

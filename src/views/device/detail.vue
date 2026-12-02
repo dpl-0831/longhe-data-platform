@@ -119,7 +119,8 @@ const initChart = () => {
       itemHeight: 8,
       textStyle: { color: CHART_COLORS.textSecondary, fontSize: 12 }
     },
-    grid: { left: 8, right: 8, top: 40, bottom: 8, containLabel: true },
+    // ECharts 6 已废弃 grid.containLabel，改用 outerBoundsMode: 'same'（等价：网格收缩以容纳轴标签）
+    grid: { left: 8, right: 8, top: 40, bottom: 8, outerBoundsMode: 'same', outerBoundsContain: 'axisLabel' },
     xAxis: {
       type: 'category',
       boundaryGap: false,

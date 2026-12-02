@@ -12,8 +12,8 @@
           <el-form :model="form" :rules="rules" ref="formRef" label-width="90px">
             <el-form-item label="类型" prop="type">
               <el-radio-group v-model="form.type">
-                <el-radio-button label="入库">入库</el-radio-button>
-                <el-radio-button label="出库">出库</el-radio-button>
+                <el-radio-button value="入库">入库</el-radio-button>
+                <el-radio-button value="出库">出库</el-radio-button>
               </el-radio-group>
             </el-form-item>
             <el-form-item label="物资" prop="material">
