@@ -54,7 +54,15 @@
           </el-form-item>
         </div>
         <el-form-item label="检测报告上传">
-          <el-upload action="#" :auto-upload="false" drag>
+          <el-upload
+            v-model:file-list="reportFiles"
+            action="#"
+            :auto-upload="false"
+            :limit="1"
+            accept="application/pdf"
+            :on-exceed="handleReportExceed"
+            drag
+          >
             <div>点击或拖拽上传农残检测报告 PDF</div>
           </el-upload>
         </el-form-item>
@@ -87,6 +95,10 @@ const form = reactive({
   batchNo: '', parcel: '', crop: '', date: '', yield: 100, grade: '一级', picker: '', remark: ''
 })
 
+/** 检测报告 PDF 文件列表（auto-upload=false，仅保存文件名） */
+const reportFiles = ref([])
+const handleReportExceed = () => ElMessage.warning('检测报告仅支持上传 1 个 PDF')
+
 const rules = {
   parcel: [{ required: true, message: '请选择地块', trigger: 'change' }],
   crop: [{ required: true, message: '请选择作物', trigger: 'change' }],
@@ -107,6 +119,7 @@ onMounted(() => {
     return
   }
   editingBatchNo.value = target.batchNo
+  if (target.reportName) reportFiles.value = [{ uid: Date.now(), name: target.reportName }]
   Object.assign(form, {
     batchNo: target.batchNo,
     parcel: target.parcel,
@@ -143,7 +156,8 @@ const handleSave = () => {
         yield: form.yield,
         grade: form.grade,
         picker: form.picker,
-        remark: form.remark
+        remark: form.remark,
+        reportName: reportFiles.value[0]?.name || ''
       })
       ElMessage.success('批次已更新：' + editingBatchNo.value)
     } else {
@@ -163,7 +177,8 @@ const handleSave = () => {
         lab: '未检测',
         labRecord: null,
         picker: form.picker,
-        remark: form.remark
+        remark: form.remark,
+        reportName: reportFiles.value[0]?.name || ''
       })
       syncBatchNoList()
       ElMessage.success('批次登记成功：' + form.batchNo)

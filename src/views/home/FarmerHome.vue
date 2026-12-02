@@ -93,7 +93,7 @@
                   link
                   type="primary"
                   v-perm="'task:clockin'"
-                  @click="handleClockin(row)"
+                  @click="openClockin(row)"
                 >
                   打卡
                 </el-button>
@@ -104,6 +104,9 @@
         </el-card>
       </el-col>
     </el-row>
+
+    <!-- 打卡弹窗：现场照片必填 + 农资消耗登记（与工单派发页共用） -->
+    <ClockInDialog v-model="clockinVisible" :task="clockinTask" @confirmed="applyClockin" />
   </div>
 </template>
 
@@ -113,6 +116,7 @@ import { ElMessage } from 'element-plus'
 import { useUserStore } from '@/store/user'
 import { mockParcels } from '@/mock/parcelData'
 import { mockTasks, TASK_STATUS_TEXT, TASK_STATUS_TYPE } from '@/mock/taskData'
+import ClockInDialog from '@/components/ClockInDialog.vue'
 
 const userStore = useUserStore()
 const nickname = computed(() => userStore.userInfo?.nickname || '农户')
@@ -175,22 +179,29 @@ const quickLinks = [
   { path: '/alerts/list', title: '我的告警' }
 ]
 
-/** 工单打卡（农户唯一业务操作权限 task:clockin），状态写回共享任务数组 */
-const handleClockin = (row) => {
-  const idx = taskList.value.findIndex(t => t.id === row.id)
+/** 打卡弹窗（现场照片必填 + 农资消耗登记） */
+const clockinVisible = ref(false)
+const clockinTask = ref(null)
+const openClockin = (row) => {
+  clockinTask.value = row
+  clockinVisible.value = true
+}
+
+/** 打卡提交：写回共享任务数组，拍照与农资消耗同步落库 */
+const applyClockin = (payload) => {
+  const idx = taskList.value.findIndex((t) => t.id === payload.id)
   if (idx === -1) {
     ElMessage.error('工单不存在，打卡失败')
     return
   }
-  const now = new Date()
-  const pad = n => String(n).padStart(2, '0')
-  const day = `${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
   Object.assign(taskList.value[idx], {
     status: 'done',
-    actualTime: `${now.getFullYear()}-${day}`,
-    clockin: `${day} ${pad(now.getHours())}:${pad(now.getMinutes())} 打卡`
+    actualTime: payload.actualTime,
+    clockin: payload.clockin,
+    clockinPhotos: payload.clockinPhotos,
+    clockinMaterial: payload.clockinMaterial
   })
-  ElMessage.success(`工单 ${row.code} 打卡成功，待主管确认`)
+  ElMessage.success(`工单 ${taskList.value[idx].code} 打卡成功，待主管确认`)
 }
 </script>
 

@@ -61,7 +61,16 @@
           </div>
         </el-form-item>
         <el-form-item label="地块图片">
-          <el-upload action="#" list-type="picture-card" :auto-upload="false">
+          <el-upload
+            v-model:file-list="parcelPhotos"
+            action="#"
+            list-type="picture-card"
+            :auto-upload="false"
+            :limit="3"
+            accept="image/*"
+            :on-change="handlePhotoChange"
+            :on-exceed="handlePhotoExceed"
+          >
             <span>上传</span>
           </el-upload>
         </el-form-item>
@@ -124,6 +133,15 @@ const form = reactive(
       }
 )
 
+/** 地块图片（最多 3 张，仅本地预览并随地块保存文件名） */
+const parcelPhotos = ref(
+  (editingParcel?.photos || []).map((name, i) => ({ uid: Date.now() + i, name, url: '' }))
+)
+const handlePhotoChange = (file) => {
+  if (!file.url && file.raw) file.url = URL.createObjectURL(file.raw)
+}
+const handlePhotoExceed = () => ElMessage.warning('最多上传 3 张地块图片')
+
 const nutrients = ref([
   { label: '氮(N)', value: '中等' },
   { label: '磷(P)', value: '较高' },
@@ -157,7 +175,8 @@ const handleSave = () => {
       owner: form.owner,
       periodStart: form.period?.[0] || '',
       periodEnd: form.period?.[1] || '',
-      remark: form.remark
+      remark: form.remark,
+      photos: parcelPhotos.value.map((p) => p.name)
     }
 
     if (isEdit.value) {

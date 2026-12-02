@@ -13,6 +13,7 @@
  */
 import { computed, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
+import { Plus } from '@element-plus/icons-vue'
 import {
   mockRepairs,
   REPAIR_STATUS,
@@ -90,6 +91,7 @@ const openDialog = (mode, row) => {
     finishForm.repairDesc = ''
     finishForm.parts = ''
     finishForm.hours = 1
+    finishPhotos.value = []
   }
   if (mode === 'verify') {
     verifyForm.result = '通过'
@@ -157,6 +159,12 @@ const handleAccept = (row) => {
 
 /* ========== 5. 完工提交 ========== */
 const finishForm = reactive({ faultReason: '', repairDesc: '', parts: '', hours: 1 })
+/** 维修现场照片（至少 1 张，最多 3 张） */
+const finishPhotos = ref([])
+const handleFinishPhotoChange = (file) => {
+  if (!file.url && file.raw) file.url = URL.createObjectURL(file.raw)
+}
+const handleFinishPhotoExceed = () => ElMessage.warning('最多上传 3 张现场照片')
 
 const handleFinish = () => {
   if (!finishForm.faultReason.trim()) {
@@ -167,12 +175,17 @@ const handleFinish = () => {
     ElMessage.warning('请填写处理过程')
     return
   }
+  if (!finishPhotos.value.length) {
+    ElMessage.warning('请至少上传 1 张维修现场照片')
+    return
+  }
   const row = current.value
   Object.assign(row, {
     faultReason: finishForm.faultReason,
     repairDesc: finishForm.repairDesc,
     parts: finishForm.parts,
     hours: finishForm.hours,
+    photos: finishPhotos.value.map((p) => p.url).filter(Boolean),
     status: '待验收',
     finishedAt: nowText()
   })
@@ -423,6 +436,20 @@ const handleReport = () => {
             <el-input-number v-model="finishForm.hours" :min="0.5" :step="0.5" :controls="false" />
           </el-form-item>
         </div>
+        <el-form-item label="现场照片（至少 1 张，最多 3 张）" required>
+          <el-upload
+            v-model:file-list="finishPhotos"
+            action="#"
+            list-type="picture-card"
+            :auto-upload="false"
+            :limit="3"
+            accept="image/*"
+            :on-change="handleFinishPhotoChange"
+            :on-exceed="handleFinishPhotoExceed"
+          >
+            <el-icon><Plus /></el-icon>
+          </el-upload>
+        </el-form-item>
       </el-form>
 
       <!-- 验收 -->
@@ -459,6 +486,21 @@ const handleReport = () => {
             {{ item.value }}
           </el-descriptions-item>
         </el-descriptions>
+
+        <div v-if="current?.photos?.length" class="detail-photos">
+          <div class="timeline-title">现场照片</div>
+          <div class="photo-list">
+            <el-image
+              v-for="(src, i) in current.photos"
+              :key="i"
+              :src="src"
+              :preview-src-list="current.photos"
+              :initial-index="i"
+              fit="cover"
+              class="photo-item"
+            />
+          </div>
+        </div>
 
         <div class="timeline-title">处理流转</div>
         <el-timeline>
@@ -765,5 +807,17 @@ const handleReport = () => {
     font-weight: 600;
     color: #111827;
   }
+}
+
+.photo-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.photo-item {
+  width: 96px;
+  height: 96px;
+  border-radius: 8px;
 }
 </style>

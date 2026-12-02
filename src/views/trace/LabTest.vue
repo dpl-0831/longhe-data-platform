@@ -26,7 +26,7 @@
       <template #header>
         <div class="card-header">
           <span>农残检测记录</span>
-          <el-button type="primary" v-perm="'lab:create'" @click="recordVisible = true">+ 录入检测结果</el-button>
+          <el-button type="primary" v-perm="'lab:create'" @click="openRecord">+ 录入检测结果</el-button>
         </div>
       </template>
       <el-table :data="pagedList" border stripe>
@@ -41,9 +41,10 @@
         <el-table-column prop="standard" label="限量标准" width="110" />
         <el-table-column prop="tester" label="检测人" width="90" />
         <el-table-column prop="date" label="检测日期" width="110" />
-        <el-table-column label="报告" width="100">
-          <template #default>
-            <el-button link type="primary">查看PDF</el-button>
+        <el-table-column label="报告" width="150">
+          <template #default="{ row }">
+            <el-button v-if="row.reportName" link type="primary">{{ row.reportName }}</el-button>
+            <span v-else class="muted">未上传</span>
           </template>
         </el-table-column>
       </el-table>
@@ -74,9 +75,17 @@
             <el-radio label="不合格">不合格</el-radio>
           </el-radio-group>
         </el-form-item>
-        <el-form-item label="报告上传">
-          <el-upload action="#" :auto-upload="false" drag>
-            <div>点击或拖拽上传检测报告 PDF</div>
+        <el-form-item label="报告上传" required>
+          <el-upload
+            v-model:file-list="reportFiles"
+            action="#"
+            :auto-upload="false"
+            :limit="1"
+            accept="application/pdf"
+            :on-exceed="handleReportExceed"
+            drag
+          >
+            <div>点击或拖拽上传检测报告 PDF（必传）</div>
           </el-upload>
         </el-form-item>
       </el-form>
@@ -125,6 +134,13 @@ const handleSearch = () => {
 }
 
 const recordVisible = ref(false)
+/** 检测报告（PDF）文件列表：auto-upload=false，随记录一起保存文件名 */
+const reportFiles = ref([])
+const openRecord = () => {
+  reportFiles.value = []
+  recordVisible.value = true
+}
+const handleReportExceed = () => ElMessage.warning('检测报告仅支持上传 1 个 PDF')
 const recordFormRef = ref()
 const recordForm = reactive({ batchNo: '', item: '有机磷类农药残留', value: '', standard: '≤0.5 mg/kg', result: '合格' })
 
@@ -139,6 +155,11 @@ const recordRules = {
 const saveRecord = () => {
   recordFormRef.value.validate(valid => {
     if (!valid) return
+    // 检测报告 PDF 为必传项（与需求“检测报告归档”一致）
+    if (!reportFiles.value.length) {
+      ElMessage.warning('请上传农残检测报告 PDF')
+      return
+    }
     // 校验批次存在后，除记录列表外同步写回批次单源（lab 状态 + labRecord 明细）
     const idx = mockBatches.findIndex(b => b.batchNo === recordForm.batchNo)
     if (idx === -1) {
@@ -149,6 +170,7 @@ const saveRecord = () => {
       id: Date.now(),
       date: new Date().toISOString().slice(0, 10),
       tester: '质监科',
+      reportName: reportFiles.value[0]?.name || '',
       ...recordForm
     }
     list.value.unshift(record)
@@ -160,7 +182,8 @@ const saveRecord = () => {
       value: recordForm.value,
       standard: recordForm.standard,
       tester: record.tester,
-      date: record.date
+      date: record.date,
+      reportName: record.reportName
     }
     ElMessage.success('检测结果已录入')
     recordVisible.value = false
@@ -172,4 +195,5 @@ const saveRecord = () => {
 .search-card { margin-bottom: 16px; }
 .card-header { display: flex; justify-content: space-between; align-items: center; }
 .pager { margin-top: 16px; display: flex; justify-content: flex-end; }
+.muted { color: #9ca3af; }
 </style>
