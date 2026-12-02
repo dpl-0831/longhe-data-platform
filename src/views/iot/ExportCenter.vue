@@ -84,6 +84,9 @@
 <script setup>
 import { ref, reactive, computed } from 'vue'
 import { ElMessage } from 'element-plus'
+import { mockDevices, DEVICE_STATUS } from '@/mock/deviceData'
+import { mockTasks, TASK_STATUS_TEXT } from '@/mock/taskData'
+import { mockInventoryRecords } from '@/mock/inventoryData'
 
 const statuses = ['排队中', '导出中', '已完成', '失败']
 const query = reactive({ status: '' })
@@ -100,9 +103,59 @@ const filteredList = computed(() => list.value.filter(i => !query.status || i.st
 const statusType = s => ({ 排队中: 'info', 导出中: 'warning', 已完成: 'success', 失败: 'danger' }[s] || 'info')
 
 const exportVisible = ref(false)
-const exportForm = reactive({ name: '', type: '设备历史数据', range: [], format: 'Excel' })
+const exportForm = reactive({ name: '', type: '设备历史数据', range: [], format: 'CSV' })
 
-const download = row => ElMessage.success('开始下载：' + row.name)
+/** 各数据类型对应的行数据构造器（全部取自项目内 Mock 单一数据源） */
+const DATASET_BUILDERS = {
+  设备历史数据: () => ({
+    headers: ['设备编号', '设备名称', 'MAC地址', '设备类型', '所属地块', '当前状态', '接入时间'],
+    rows: mockDevices.map((d) => [
+      d.id, d.name, d.mac, d.type, d.greenhouse,
+      DEVICE_STATUS[d.status]?.text || d.status, d.accessTime
+    ])
+  }),
+  环境监测数据: () => ({
+    headers: ['设备编号', '设备名称', '所属地块', '温度(℃)', '湿度(%)', '上报时间'],
+    rows: mockDevices.map((d) => [
+      d.id, d.name, d.greenhouse, d.latest.temperature, d.latest.humidity, d.latest.time
+    ])
+  }),
+  农事台账: () => ({
+    headers: ['工单编号', '农事名称', '地块', '负责人', '状态', '计划日期', '完成日期'],
+    rows: mockTasks.map((t) => [
+      t.code, t.name, t.parcel, t.worker,
+      TASK_STATUS_TEXT[t.status] || t.status, t.time, t.actualTime || '-'
+    ])
+  }),
+  库存流水: () => ({
+    headers: ['时间', '类型', '农资名称', '数量', '对方单位/领用人', '经办人'],
+    rows: mockInventoryRecords.map((r) => [r.time, r.type, r.material, r.qty, r.party, r.operator])
+  })
+}
+
+/** 行数据转 CSV（BOM 头保证 Excel 打开中文不乱码，字段统一双引号包裹并转义） */
+const toCsv = (headers, rows) => {
+  const escapeCell = (cell) => `"${String(cell ?? '').replace(/"/g, '""')}"`
+  return '\uFEFF' + [headers, ...rows].map((row) => row.map(escapeCell).join(',')).join('\n')
+}
+
+/** 下载：按任务数据类型生成 CSV 文件并触发浏览器真实下载 */
+const download = (row) => {
+  const builder = DATASET_BUILDERS[row.type]
+  if (!builder) {
+    ElMessage.warning('该数据类型暂不支持下载')
+    return
+  }
+  const { headers, rows } = builder()
+  const blob = new Blob([toCsv(headers, rows)], { type: 'text/csv;charset=utf-8;' })
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(blob)
+  link.download = `${row.name}.csv`
+  link.click()
+  URL.revokeObjectURL(link.href)
+  ElMessage.success(`已下载：${row.name}.csv`)
+}
+
 const retry = row => { row.status = '导出中'; row.progress = 0; ElMessage.success('已重新提交任务') }
 
 const createTask = () => {

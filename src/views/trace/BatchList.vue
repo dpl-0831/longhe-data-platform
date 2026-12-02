@@ -5,6 +5,34 @@
 -->
 <template>
   <div class="page">
+    <!-- ==================== 溯源统计卡片 ==================== -->
+    <el-row :gutter="20" class="stat-row">
+      <el-col :xs="12" :sm="6">
+        <div class="stat-card">
+          <p class="stat-label">批次总数</p>
+          <p class="stat-value">{{ stats.total }}</p>
+        </div>
+      </el-col>
+      <el-col :xs="12" :sm="6">
+        <div class="stat-card">
+          <p class="stat-label">已发布溯源码</p>
+          <p class="stat-value stat-value--success">{{ stats.published }}</p>
+        </div>
+      </el-col>
+      <el-col :xs="12" :sm="6">
+        <div class="stat-card">
+          <p class="stat-label">检测合格率</p>
+          <p class="stat-value stat-value--success">{{ stats.passRate }}%</p>
+        </div>
+      </el-col>
+      <el-col :xs="12" :sm="6">
+        <div class="stat-card">
+          <p class="stat-label">累计扫码量</p>
+          <p class="stat-value">{{ stats.scanCount }}</p>
+        </div>
+      </el-col>
+    </el-row>
+
     <el-card shadow="never" class="search-card">
       <el-form :inline="true" :model="query">
         <el-form-item label="批次号">
@@ -92,6 +120,18 @@ const query = reactive({ keyword: '', parcel: '', lab: '' })
 // 批次数据单源：与 LabTest / TraceConfig / QrcodeGenerate / TraceH5 共用
 const list = ref(mockBatches)
 
+/** 溯源统计：批次总数 / 已发布溯源码 / 检测合格率 / 累计扫码量（由批次单源实时计算） */
+const stats = computed(() => {
+  const detected = list.value.filter((b) => b.lab === '已检测')
+  const qualified = detected.filter((b) => b.labRecord?.result === '合格').length
+  return {
+    total: list.value.length,
+    published: list.value.filter((b) => b.published).length,
+    passRate: detected.length ? Math.round((qualified / detected.length) * 100) : 0,
+    scanCount: list.value.reduce((sum, b) => sum + (b.scanCount || 0), 0)
+  }
+})
+
 const filteredList = computed(() => list.value.filter(item =>
   (!query.keyword || item.batchNo.includes(query.keyword)) &&
   (!query.parcel || item.parcel === query.parcel) &&
@@ -139,6 +179,17 @@ const handleDelete = async (row) => {
 </script>
 
 <style scoped>
+.stat-row { margin-bottom: 16px; }
+.stat-card {
+  padding: 18px 20px;
+  margin-bottom: 12px;
+  background-color: #ffffff;
+  border-radius: 14px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.04);
+}
+.stat-label { margin-bottom: 10px; font-size: 13px; color: #9ca3af; }
+.stat-value { font-size: 28px; font-weight: 700; line-height: 1.1; color: #111827; }
+.stat-value--success { color: #10b981; }
 .search-card { margin-bottom: 16px; }
 .card-header { display: flex; justify-content: space-between; align-items: center; }
 .pager { margin-top: 16px; display: flex; justify-content: flex-end; }

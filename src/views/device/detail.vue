@@ -20,11 +20,14 @@ import {
   getDeviceById
 } from '@/mock/deviceData'
 import { CHART_COLORS } from '@/utils/theme'
+import { pushCommand } from '@/mock/iotData'
+import { useUserStore } from '@/store/user'
 
 /* ========== 1. 设备数据（共享 Mock 模块，与列表页同一数据源） ========== */
 
 const route = useRoute()
 const router = useRouter()
+const userStore = useUserStore()
 
 /** 设备 ID：无参数时展示演示设备；带参数时严格校验 DEV 编号格式，非法链接视为无效 */
 const deviceId = computed(() => {
@@ -77,6 +80,18 @@ const beforePowerChange = async () => {
 
   // 模拟 1 秒指令下发，期间 el-switch 自动 Loading
   await new Promise((resolve) => setTimeout(resolve, 1000))
+
+  // 下发成功后写入控制指令记录（「控制记录」页实时可见，对应 iot_command 表）
+  pushCommand({
+    deviceId: device.value.id,
+    deviceName: device.value.name,
+    action,
+    source: '手动',
+    operator: userStore.userInfo?.nickname || '当前用户',
+    result: '成功',
+    remark: '设备详情页远程控制'
+  })
+
   ElMessage.success(`设备已${action}`)
   return true // 返回 true 后才切换开关状态
 }

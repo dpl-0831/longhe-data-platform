@@ -60,6 +60,17 @@ const statusClass = (status) =>
 // 与告警列表/详情页共用同一份 mockAlerts：处理、归档写回共享数组，各页同步可见
 const alarmList = ref(mockAlerts)
 
+/** 顶部统计卡片：总告警 / 待处理 / 处理中（含已派单）/ 已归档 */
+const stats = computed(() => {
+  const result = { total: alarmList.value.length, pending: 0, processing: 0, archived: 0 }
+  for (const item of alarmList.value) {
+    if (item.status === '未处理') result.pending += 1
+    else if (item.status === '已派单' || item.status === '处理中') result.processing += 1
+    else if (item.status === '已归档') result.archived += 1
+  }
+  return result
+})
+
 /* ========== 3. 状态切换 + 筛选 ========== */
 /** 当前状态页签：all / 未处理 / 处理中 / 已归档 */
 const activeTab = ref('all')
@@ -377,6 +388,34 @@ const handleExport = () => {
         </el-button>
       </div>
     </div>
+
+    <!-- ==================== 1.1 统计卡片 ==================== -->
+    <el-row :gutter="20" class="stat-row">
+      <el-col :xs="12" :sm="6">
+        <div class="stat-card">
+          <p class="stat-label">告警总数</p>
+          <p class="stat-value">{{ stats.total }}</p>
+        </div>
+      </el-col>
+      <el-col :xs="12" :sm="6">
+        <div class="stat-card">
+          <p class="stat-label">待处理</p>
+          <p class="stat-value stat-value--danger">{{ stats.pending }}</p>
+        </div>
+      </el-col>
+      <el-col :xs="12" :sm="6">
+        <div class="stat-card">
+          <p class="stat-label">处理中</p>
+          <p class="stat-value stat-value--warning">{{ stats.processing }}</p>
+        </div>
+      </el-col>
+      <el-col :xs="12" :sm="6">
+        <div class="stat-card">
+          <p class="stat-label">已归档</p>
+          <p class="stat-value stat-value--success">{{ stats.archived }}</p>
+        </div>
+      </el-col>
+    </el-row>
 
     <!-- ==================== 2. 告警列表卡片 ==================== -->
     <el-card class="list-card">
@@ -788,6 +827,44 @@ const handleExport = () => {
       border-color: #10b981;
       color: #10b981;
       background-color: #ffffff;
+    }
+  }
+}
+
+/* ========== 统计卡片 ========== */
+.stat-row {
+  margin-bottom: 20px;
+}
+
+.stat-card {
+  padding: 20px 22px;
+  margin-bottom: 12px;
+  background-color: #ffffff;
+  border-radius: 16px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.04);
+
+  .stat-label {
+    margin-bottom: 10px;
+    font-size: 13px;
+    color: #9ca3af;
+  }
+
+  .stat-value {
+    font-size: 30px;
+    font-weight: 700;
+    line-height: 1.1;
+    color: #111827;
+
+    &--danger {
+      color: #ef4444;
+    }
+
+    &--warning {
+      color: #f59e0b;
+    }
+
+    &--success {
+      color: #10b981;
     }
   }
 }

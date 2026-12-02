@@ -48,8 +48,9 @@ const ROUTE_MATRIX = {
 
   park_manager: [
     '/home/manager',
-    // 业务：设备 / 维修工单 / 分析 / 监控 / GIS（仅园区地图，无图层配置）
-    '/device', '/device/detail', '/device/repairs', '/analysis/trend', '/monitor', '/gis',
+    // 业务：设备 / 设备分组与策略 / 控制记录 / 维修工单 / 分析 / 监控 / GIS（仅园区地图，无图层配置）
+    '/device', '/device/detail', '/device/groups', '/device/commands',
+    '/device/repairs', '/analysis/trend', '/monitor', '/gis',
     // 告警：总览 / 列表 / 处理（无告警规则配置）
     '/alert', '/alerts/list', '/alerts/detail',
     // 生产农事（管辖园区内）
@@ -137,6 +138,8 @@ export function can(role, action) {
 /** 业务公共菜单块（主管与超管共享，农户不含） */
 const DEV_MENUS = [
   { path: '/device', title: '设备管理' },
+  { path: '/device/groups', title: '设备分组' },
+  { path: '/device/commands', title: '控制记录' },
   { path: '/device/repairs', title: '维修工单' },
   { path: '/analysis/trend', title: '环境分析' },
   { path: '/monitor', title: '视频监控' }
@@ -203,7 +206,9 @@ const MENUS = {
         { path: '/system/user', title: '用户管理' },
         { path: '/system/role', title: '角色管理' },
         { path: '/system/log', title: '操作日志' },
-        { path: '/system/dict', title: '字典管理' }
+        { path: '/system/dict', title: '字典管理' },
+        { path: '/system/config', title: '系统参数' },
+        { path: '/system/thirdparty', title: '第三方配置' }
       ]
     }
   ],
