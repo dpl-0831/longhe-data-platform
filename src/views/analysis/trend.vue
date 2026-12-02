@@ -4,20 +4,20 @@
  *
  * 页面结构：
  * 1. 顶部：全局筛选卡片（地块 / 日期范围 / 快捷时间 / 查询）；
- * 2. 中间：多指标环境趋势对比（多 Y 轴折线图，高度 400px）；
+ * 2. 中间：四项环境指标（温度 / 湿度 / 光照 / CO₂）各自独立的折线图，2×2 网格排列；
  * 3. 底部：极值统计（左）+ 周期对比柱状图（右），各占 50%。
  *
  * 逻辑与视图分离：
  * - generateTrendData()  根据时间范围生成 Mock 数据
  * - computeStats()       根据数据计算极值统计
- * - buildTrendOption()   构建折线图配置
+ * - buildMetricOption()  构建单个指标的折线图配置
  * - buildCompareOption() 构建柱状图配置
  * - refreshData()        查询/切换快捷时间时刷新数据并重绘
  */
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Search } from '@element-plus/icons-vue'
-import { init as echartsInit } from '@/utils/charts'
+import { init as echartsInit, linearGradient } from '@/utils/charts'
 import { logger } from '@/utils/logger'
 import { CHART_COLORS } from '@/utils/theme'
 
@@ -33,12 +33,28 @@ const quickRanges = [
 ]
 
 /** 指标图例与配色 */
-const metricLegend = ['温度', '湿度', '光照', 'CO₂']
 const metricColors = {
   '温度': CHART_COLORS.primary, // 绿
   '湿度': '#3b82f6', // 蓝
   '光照': '#f59e0b', // 橙
   'CO₂': '#8b5cf6' // 紫
+}
+
+/** 四项指标拆分展示配置：key 对应 trendData 中的字段名 */
+const metricConfigs = [
+  { key: 'temperature', name: '温度', unit: '℃', max: 50 },
+  { key: 'humidity', name: '湿度', unit: '%', max: 100 },
+  { key: 'light', name: '光照', unit: 'lux', max: 2000 },
+  { key: 'co2', name: 'CO₂', unit: 'ppm', max: 1200 }
+]
+
+/** 十六进制色 → rgba，用于面积渐变 */
+const withAlpha = (hex, alpha) => {
+  const v = hex.replace('#', '')
+  const r = parseInt(v.slice(0, 2), 16)
+  const g = parseInt(v.slice(2, 4), 16)
+  const b = parseInt(v.slice(4, 6), 16)
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`
 }
 
 /** 模拟请求延迟（ms）与单周期采样点数（集中配置，替代散落的魔法值） */
@@ -265,7 +281,7 @@ const handleSearch = () => {
   searchTimer = setTimeout(() => {
     try {
       refreshData()
-      renderTrendChart()
+      renderMetricCharts()
       renderCompareChart()
       logger.info('trend.query.done', {
         plot: filter.plot,
@@ -283,12 +299,20 @@ const handleSearch = () => {
   }, SIMULATE_DELAY_MS)
 }
 
-/* ========== 5. ECharts：趋势折线图 ========== */
-const trendChartRef = ref(null)
-let trendChart = null
+/* ========== 5. ECharts：四项指标折线图（各自独立） ========== */
+/** 图表 DOM 与实例：以指标 key 为键，避免四个实例互相覆盖 */
+const chartEls = {}
+const metricCharts = {}
 
-/** 构建折线图配置 */
-function buildTrendOption(data) {
+/** 模板函数式 ref：收集每个指标卡的容器 */
+const setChartEl = (key, el) => {
+  if (el) chartEls[key] = el
+}
+
+/** 构建单个指标的折线图配置（单一 Y 轴、单一图例，便于单独查看） */
+function buildMetricOption(metric, data) {
+  const color = metricColors[metric.name]
+
   return {
     tooltip: {
       trigger: 'axis',
@@ -296,96 +320,54 @@ function buildTrendOption(data) {
       backgroundColor: 'rgba(255, 255, 255, 0.96)',
       borderColor: CHART_COLORS.divider,
       textStyle: { color: CHART_COLORS.textPrimary, fontSize: 12 },
-      extraCssText: 'box-shadow: 0 8px 24px rgba(0,0,0,0.06); border-radius: 8px;'
+      extraCssText: 'box-shadow: 0 8px 24px rgba(0,0,0,0.06); border-radius: 8px;',
+      valueFormatter: (value) => `${value} ${metric.unit}`
     },
-    legend: {
-      top: 0,
-      left: 'center',
-      icon: 'circle',
-      itemWidth: 8,
-      itemHeight: 8,
-      itemGap: 26,
-      textStyle: { color: CHART_COLORS.textSecondary, fontSize: 12 }
-    },
-    grid: { left: 8, right: 8, top: 48, bottom: 8, containLabel: true },
+    grid: { left: 8, right: 16, top: 16, bottom: 8, containLabel: true },
     xAxis: {
       type: 'category',
       boundaryGap: false,
       data: data.timeAxis,
-      axisLine: { lineStyle: { color: CHART_COLORS.divider } }, // 坐标轴极浅
+      axisLine: { lineStyle: { color: CHART_COLORS.divider } },
       axisTick: { show: false },
       axisLabel: { color: CHART_COLORS.textLight, fontSize: 11 }
     },
-    yAxis: [
-      {
-        // 左轴：温度 / 湿度（0-100）
-        type: 'value',
-        max: 100,
-        name: '温度 / 湿度',
-        nameTextStyle: { color: CHART_COLORS.textLight, fontSize: 11 },
-        splitLine: { show: false }, // 隐藏网格线
-        axisLine: { show: false },
-        axisTick: { show: false },
-        axisLabel: { color: CHART_COLORS.textLight, fontSize: 11 }
-      },
-      {
-        // 右轴：光照 / CO₂（0-2000）
-        type: 'value',
-        max: 2000,
-        name: '光照 / CO₂',
-        nameTextStyle: { color: CHART_COLORS.textLight, fontSize: 11 },
-        splitLine: { show: false },
-        axisLine: { show: false },
-        axisTick: { show: false },
-        axisLabel: { color: CHART_COLORS.textLight, fontSize: 11 }
-      }
-    ],
+    yAxis: {
+      type: 'value',
+      max: metric.max,
+      name: metric.unit,
+      nameTextStyle: { color: CHART_COLORS.textLight, fontSize: 11 },
+      splitLine: { show: false },
+      axisLine: { show: false },
+      axisTick: { show: false },
+      axisLabel: { color: CHART_COLORS.textLight, fontSize: 11 }
+    },
     series: [
       {
-        name: '温度',
-        type: 'line',
-        smooth: true, // 平滑曲线
-        symbol: 'none',
-        data: data.temperature,
-        lineStyle: { width: 2.5, color: metricColors.温度 },
-        itemStyle: { color: metricColors.温度 }
-      },
-      {
-        name: '湿度',
+        name: metric.name,
         type: 'line',
         smooth: true,
         symbol: 'none',
-        data: data.humidity,
-        lineStyle: { width: 2.5, color: metricColors.湿度 },
-        itemStyle: { color: metricColors.湿度 }
-      },
-      {
-        name: '光照',
-        type: 'line',
-        smooth: true,
-        symbol: 'none',
-        yAxisIndex: 1,
-        data: data.light,
-        lineStyle: { width: 2.5, color: metricColors.光照 },
-        itemStyle: { color: metricColors.光照 }
-      },
-      {
-        name: 'CO₂',
-        type: 'line',
-        smooth: true,
-        symbol: 'none',
-        yAxisIndex: 1,
-        data: data.co2,
-        lineStyle: { width: 2.5, color: metricColors['CO₂'] },
-        itemStyle: { color: metricColors['CO₂'] }
+        data: data[metric.key],
+        lineStyle: { width: 2.5, color },
+        itemStyle: { color },
+        areaStyle: {
+          color: linearGradient([
+            { offset: 0, color: withAlpha(color, 0.18) },
+            { offset: 1, color: withAlpha(color, 0.01) }
+          ])
+        }
       }
     ]
   }
 }
 
-/** 重绘趋势图 */
-const renderTrendChart = () => {
-  trendChart?.setOption(buildTrendOption(trendData.value.current))
+/** 重绘四张指标图 */
+const renderMetricCharts = () => {
+  const data = trendData.value.current
+  metricConfigs.forEach((metric) => {
+    metricCharts[metric.key]?.setOption(buildMetricOption(metric, data))
+  })
 }
 
 /* ========== 6. ECharts：周期对比柱状图 ========== */
@@ -461,7 +443,7 @@ let resizeTimer = null
 const handleResize = () => {
   clearTimeout(resizeTimer)
   resizeTimer = setTimeout(() => {
-    trendChart?.resize()
+    Object.values(metricCharts).forEach((chart) => chart?.resize())
     compareChart?.resize()
   }, 150)
 }
@@ -472,11 +454,15 @@ onMounted(() => {
 
   try {
     // 容器判空 + 失败可观测：初始化异常记入日志，等待上报端点接入
-    trendChart = trendChartRef.value ? echartsInit(trendChartRef.value) : null
+    metricConfigs.forEach((metric) => {
+      const el = chartEls[metric.key]
+      metricCharts[metric.key] = el ? echartsInit(el) : null
+    })
     compareChart = compareChartRef.value ? echartsInit(compareChartRef.value) : null
-    if (!trendChart || !compareChart) throw new Error('图表容器未就绪')
+    const ready = metricConfigs.every((metric) => metricCharts[metric.key]) && compareChart
+    if (!ready) throw new Error('图表容器未就绪')
 
-    renderTrendChart()
+    renderMetricCharts()
     renderCompareChart()
     logger.info('trend.chart.init', { ok: true })
   } catch (error) {
@@ -490,9 +476,9 @@ onUnmounted(() => {
   window.removeEventListener('resize', handleResize)
   clearTimeout(resizeTimer)
   clearTimeout(searchTimer)
-  trendChart?.dispose()
+  Object.values(metricCharts).forEach((chart) => chart?.dispose())
+  Object.keys(metricCharts).forEach((key) => delete metricCharts[key])
   compareChart?.dispose()
-  trendChart = null
   compareChart = null
 })
 </script>
@@ -552,14 +538,21 @@ onUnmounted(() => {
       </div>
     </el-card>
 
-    <!-- ==================== 2. 核心趋势图表 ==================== -->
-    <el-card class="chart-card">
-      <div class="card-head">
-        <h3 class="card-title">多指标环境趋势对比</h3>
-        <span class="card-subtitle">当前地块：{{ filter.plot }}</span>
-      </div>
-      <div ref="trendChartRef" class="trend-chart"></div>
-    </el-card>
+    <!-- ==================== 2. 四项指标趋势（各自独立成表） ==================== -->
+    <div class="metric-head">
+      <h3 class="card-title">多指标环境趋势对比</h3>
+      <span class="card-subtitle">当前地块：{{ filter.plot }}</span>
+    </div>
+
+    <div class="metric-grid">
+      <el-card v-for="metric in metricConfigs" :key="metric.key" class="metric-card">
+        <div class="card-head">
+          <h3 class="card-title">{{ metric.name }}</h3>
+          <span class="card-subtitle">单位：{{ metric.unit }}</span>
+        </div>
+        <div :ref="(el) => setChartEl(metric.key, el)" class="metric-chart"></div>
+      </el-card>
+    </div>
 
     <!-- ==================== 3. 底部统计与对比 ==================== -->
     <div class="bottom-row">
@@ -633,7 +626,7 @@ onUnmounted(() => {
 
 /* ========== 通用卡片 ========== */
 .filter-card,
-.chart-card,
+.metric-card,
 .stats-card,
 .compare-card {
   background-color: #ffffff;
@@ -646,9 +639,16 @@ onUnmounted(() => {
   }
 }
 
-.chart-card,
+.metric-head,
 .bottom-row {
   margin-top: 20px;
+}
+
+.metric-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 4px;
 }
 
 .card-head {
@@ -746,10 +746,17 @@ onUnmounted(() => {
   font-weight: 500;
 }
 
-/* ========== 2. 趋势图表 ========== */
-.trend-chart {
+/* ========== 2. 四项指标图表 ========== */
+.metric-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  margin-top: 12px;
+}
+
+.metric-chart {
   width: 100%;
-  height: 400px; /* 图表高度 400px */
+  height: 260px;
 }
 
 /* ========== 3. 底部两栏 ========== */
@@ -816,6 +823,10 @@ onUnmounted(() => {
 
 /* ========== 响应式 ========== */
 @media (max-width: 1100px) {
+  .metric-grid {
+    grid-template-columns: 1fr;
+  }
+
   .bottom-row {
     grid-template-columns: 1fr;
   }

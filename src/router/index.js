@@ -100,6 +100,14 @@ const routes = [
         }
       },
       {
+        path: 'device/repairs',
+        name: 'DeviceRepairs',
+        component: () => import('@/views/device/RepairOrders.vue'),
+        meta: {
+          title: '维修工单'
+        }
+      },
+      {
         path: 'analysis/trend',
         name: 'AnalysisTrend',
         component: () => import('@/views/analysis/trend.vue'),

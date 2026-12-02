@@ -43,8 +43,8 @@ const ROUTE_MATRIX = {
 
   park_manager: [
     '/home/manager',
-    // 业务：设备 / 分析 / 监控 / GIS（仅园区地图，无图层配置）
-    '/device', '/device/detail', '/analysis/trend', '/monitor', '/gis',
+    // 业务：设备 / 维修工单 / 分析 / 监控 / GIS（仅园区地图，无图层配置）
+    '/device', '/device/detail', '/device/repairs', '/analysis/trend', '/monitor', '/gis',
     // 告警：总览 / 列表 / 处理（无告警规则配置）
     '/alert', '/alerts/list', '/alerts/detail',
     // 生产农事（管辖园区内）
@@ -63,7 +63,9 @@ const ROUTE_MATRIX = {
     // 执行层农事：只读业务页 + 工单执行 + 台账（无编辑/计划创建/人员管理）
     '/farm/parcels', '/farm/plans', '/farm/tasks', '/farm/ledger',
     // 仅查看自己地块的告警列表（无总览/规则/处置）
-    '/alerts/list'
+    '/alerts/list', '/alerts/detail',
+    // 维修工单：被派单的农户可接单与完工反馈（无派单/验收）
+    '/device/repairs'
   ]
 }
 
@@ -119,6 +121,7 @@ export function can(role, action) {
 /** 业务公共菜单块（主管与超管共享，农户不含） */
 const DEV_MENUS = [
   { path: '/device', title: '设备管理' },
+  { path: '/device/repairs', title: '维修工单' },
   { path: '/analysis/trend', title: '环境分析' },
   { path: '/monitor', title: '视频监控' }
 ]
@@ -247,7 +250,8 @@ const MENUS = {
     { path: '/farm/plans', title: '农事计划' },
     { path: '/farm/tasks', title: '工单执行' },
     { path: '/farm/ledger', title: '农事台账' },
-    { path: '/alerts/list', title: '我的告警' }
+    { path: '/alerts/list', title: '我的告警' },
+    { path: '/device/repairs', title: '维修工单' }
   ]
 }
 
