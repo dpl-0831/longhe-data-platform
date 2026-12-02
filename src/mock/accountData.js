@@ -31,18 +31,30 @@ export const DEMO_ACCOUNTS = {
     nickname: '农户·张大山',
     parks: ['示范一号园区'],
     plots: ['一号温室大棚', '二号露天菜地'] // 名下地块
+  },
+  jianguan: {
+    password: 'regulator123',
+    role: 'regulator',
+    nickname: '监管员·李监管',
+    parks: ['示范一号园区'], // 只读本园区台账
+    plots: null
   }
 }
+
+/** 可被派单/处理工单的角色：监管人员只读，不参与派单 */
+const DISPATCHABLE_ROLES = ['super_admin', 'park_manager', 'farmer']
 
 /**
  * 可派单的处理人列表（登录账号）
  * @returns {Array<{username: string, nickname: string, role: string, roleLabel: string, label: string}>}
  */
 export const getLoginUsers = () =>
-  Object.entries(DEMO_ACCOUNTS).map(([username, account]) => ({
-    username,
-    nickname: account.nickname,
-    role: account.role,
-    roleLabel: ROLE_LABEL[account.role] || account.role,
-    label: `${account.nickname}（${ROLE_LABEL[account.role] || account.role}）`
-  }))
+  Object.entries(DEMO_ACCOUNTS)
+    .filter(([, account]) => DISPATCHABLE_ROLES.includes(account.role))
+    .map(([username, account]) => ({
+      username,
+      nickname: account.nickname,
+      role: account.role,
+      roleLabel: ROLE_LABEL[account.role] || account.role,
+      label: `${account.nickname}（${ROLE_LABEL[account.role] || account.role}）`
+    }))

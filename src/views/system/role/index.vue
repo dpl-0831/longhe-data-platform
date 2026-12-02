@@ -60,6 +60,19 @@ const menuTree = [
     children: [{ id: 'monitor:live', label: '实时监控' }]
   },
   {
+    id: 'inventory',
+    label: '农资管理',
+    children: [{ id: 'inventory:pesticide', label: '农药台账' }]
+  },
+  {
+    id: 'trace',
+    label: '质量溯源',
+    children: [
+      { id: 'trace:batch', label: '采收批次' },
+      { id: 'trace:lab', label: '农残检测' }
+    ]
+  },
+  {
     id: 'system',
     label: '系统管理',
     children: [
@@ -85,6 +98,8 @@ const roleList = ref([
       'analysis', 'analysis:trend', 'analysis:report',
       'alert', 'alert:list', 'alert:rule',
       'monitor', 'monitor:live',
+      'inventory', 'inventory:pesticide',
+      'trace', 'trace:batch', 'trace:lab',
       'system', 'system:user', 'system:role', 'system:log'
     ]
   },
@@ -99,7 +114,9 @@ const roleList = ref([
       'farm', 'farm:plan', 'farm:record', 'farm:task',
       'analysis', 'analysis:trend', 'analysis:report',
       'alert', 'alert:list', 'alert:rule',
-      'monitor', 'monitor:live'
+      'monitor', 'monitor:live',
+      'inventory', 'inventory:pesticide',
+      'trace', 'trace:batch', 'trace:lab'
     ]
   },
   {
@@ -120,6 +137,13 @@ const roleList = ref([
     description: '查看农事任务与基础数据',
     fixed: false,
     perms: ['dashboard', 'dashboard:overview', 'farm', 'farm:task', 'farm:record']
+  },
+  {
+    id: 'r5',
+    name: '监管人员',
+    description: '只读查阅农药台账、采收批次与农残检测报告，不可修改与导出',
+    fixed: false,
+    perms: ['inventory', 'inventory:pesticide', 'trace', 'trace:batch', 'trace:lab']
   }
 ])
 

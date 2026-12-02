@@ -31,7 +31,7 @@
       <template #header>
         <div class="card-header">
           <span>采收批次</span>
-          <el-button type="primary" @click="router.push('/trace/batches/edit')">+ 登记批次</el-button>
+          <el-button type="primary" v-perm="'batch:create'" @click="router.push('/trace/batches/edit')">+ 登记批次</el-button>
         </div>
       </template>
       <el-table :data="pagedList" border stripe>
@@ -50,7 +50,8 @@
             <el-tag :type="row.lab === '已检测' ? 'success' : 'info'" size="small">{{ row.lab }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="260" fixed="right">
+        <!-- 监管人员为只读角色：整列写操作入口隐藏 -->
+        <el-table-column v-if="canEdit" label="操作" width="260" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="router.push({ path: '/trace/qrcode', query: { batchNo: row.batchNo } })">生成溯源码</el-button>
             <el-button link type="primary" @click="router.push({ path: '/trace/batches/edit', query: { batchNo: row.batchNo } })">编辑</el-button>
@@ -77,8 +78,13 @@ import { reactive, computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { mockBatches, syncBatchNoList } from '@/mock/batchData'
+import { useUserStore } from '@/store/user'
+import { can } from '@/utils/permission'
 
 const router = useRouter()
+const userStore = useUserStore()
+/** 是否具备批次写权限（监管人员为只读，操作列整体隐藏） */
+const canEdit = computed(() => can(userStore.role, 'batch:edit'))
 const parcels = ['一号温室大棚', '二号温室大棚', '草莓育苗棚', '果园地块1号']
 
 const query = reactive({ keyword: '', parcel: '', lab: '' })

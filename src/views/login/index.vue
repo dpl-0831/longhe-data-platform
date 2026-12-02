@@ -8,8 +8,8 @@
  *
  * 交互：
  * 1. 使用 Element Plus 表单规则做非空校验；
- * 2. 点击登录后模拟登录延迟，校验三角色演示账号并写入角色登录态；
- * 3. 成功后按角色跳转各自专属首页（超管→工作台 / 主管→主管首页 / 农户→农户首页）；
+ * 2. 点击登录后模拟登录延迟，校验四类角色演示账号并写入角色登录态；
+ * 3. 成功后按角色跳转各自专属首页（超管→工作台 / 主管→主管首页 / 农户→农户首页 / 监管人员→农药台账）；
  * 4. 「记住用户名」仅将用户名持久化到 localStorage，任何情况下不存储密码；
  *    登录请求进行中（loading）直接忽略重复提交，防止双击 / 回车连击。
  */
@@ -62,7 +62,7 @@ const rules = {
 }
 
 /**
- * 三角色演示账号（RBAC 权限测试用）：
+ * 四类角色演示账号（RBAC 权限测试用）：
  * 点击卡片自动填充账号密码，登录后分别进入各自的专属首页与菜单体系。
  * 安全审计修复项 #5：仅开发环境保留，生产构建中为空数组、面板不渲染，
  * 避免明文口令随构建产物对外暴露。
@@ -71,7 +71,8 @@ const demoAccounts = import.meta.env.DEV
   ? [
       { role: '超级管理员', username: 'admin', password: 'admin123', scope: '全部园区 · 全量权限' },
       { role: '园区主管', username: 'zy', password: 'manager123', scope: '示范一号园区 · 无系统管理' },
-      { role: '普通农户', username: 'zhangsan', password: 'farmer123', scope: '仅本人地块 · 执行层' }
+      { role: '普通农户', username: 'zhangsan', password: 'farmer123', scope: '仅本人地块 · 执行层' },
+      { role: '监管人员', username: 'jianguan', password: 'regulator123', scope: '本园区台账 · 只读' }
     ]
   : []
 
@@ -256,7 +257,7 @@ const handleLogin = async () => {
           </el-button>
         </el-form>
 
-        <!-- 三角色演示账号：点击卡片自动填充，用于验证各角色的差异化首页与菜单（仅开发环境展示） -->
+        <!-- 四类角色演示账号：点击卡片自动填充，用于验证各角色的差异化首页与菜单（仅开发环境展示） -->
         <div v-if="demoAccounts.length" class="demo-accounts">
           <p class="demo-title">角色演示账号 · 点击填充</p>
           <div
@@ -453,7 +454,7 @@ const handleLogin = async () => {
   }
 }
 
-/* ========== 三角色演示账号区 ========== */
+/* ========== 四类角色演示账号区 ========== */
 .demo-accounts {
   margin-top: 18px;
   padding-top: 14px;

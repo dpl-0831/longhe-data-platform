@@ -26,7 +26,7 @@
       <template #header>
         <div class="card-header">
           <span>农残检测记录</span>
-          <el-button type="primary" @click="recordVisible = true">+ 录入检测结果</el-button>
+          <el-button type="primary" v-perm="'lab:create'" @click="recordVisible = true">+ 录入检测结果</el-button>
         </div>
       </template>
       <el-table :data="pagedList" border stripe>
