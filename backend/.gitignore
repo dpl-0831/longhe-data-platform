@@ -1,0 +1,11 @@
+# 构建产物与运行日志
+target/
+logs/
+*.log
+
+# 本地上传文件（头像、检测报告等运行时数据）
+uploads/
+
+# IDE
+.idea/
+*.iml
