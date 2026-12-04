@@ -41,3 +41,7 @@ __screenshots__/
 
 # Vite
 *.timestamp-*-*.mjs
+
+# 后端构建产物与导出临时文件
+server/target/
+server/storage/exports/

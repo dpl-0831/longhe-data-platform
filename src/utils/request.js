@@ -16,7 +16,7 @@ import router from '@/router'
 import { useUserStore } from '@/store/user'
 
 const service = axios.create({
-  baseURL: 'http://localhost:8080/api',
+  baseURL: 'http://localhost:8080/api/v1',
   timeout: 10000
 })
 
