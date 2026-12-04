@@ -21,6 +21,8 @@ import {
   nextAlertRuleId,
   settleStep
 } from '@/mock/alertData'
+import { createRepair, pickDeviceId, pickDeviceName } from '@/mock/repairData'
+import { getLoginUsers } from '@/mock/accountData'
 
 /* ========== 1. 字典配置 ========== */
 /** 告警级别 → 标签样式类（数据单源为中文等级，样式类映射仅在此维护） */
@@ -42,9 +44,32 @@ const deviceOptions = [
 /** 处理结果选项（字典单源） */
 const resultOptions = ALERT_RESULTS
 
+/** 可派单的处理人：必须是能登录本系统的账号（农户也可登录反馈） */
+const staffOptions = getLoginUsers()
+
+/** 状态 → 列表状态样式类（已派单为蓝色，区别于未处理/处理中） */
+const statusClass = (status) =>
+  ({
+    未处理: 'is-pending',
+    已派单: 'is-assigned',
+    处理中: 'is-processing',
+    已归档: 'is-handled'
+  })[status] || 'is-processing'
+
 /* ========== 2. Mock 告警数据 ========== */
 // 与告警列表/详情页共用同一份 mockAlerts：处理、归档写回共享数组，各页同步可见
 const alarmList = ref(mockAlerts)
+
+/** 顶部统计卡片：总告警 / 待处理 / 处理中（含已派单）/ 已归档 */
+const stats = computed(() => {
+  const result = { total: alarmList.value.length, pending: 0, processing: 0, archived: 0 }
+  for (const item of alarmList.value) {
+    if (item.status === '未处理') result.pending += 1
+    else if (item.status === '已派单' || item.status === '处理中') result.processing += 1
+    else if (item.status === '已归档') result.archived += 1
+  }
+  return result
+})
 
 /* ========== 3. 状态切换 + 筛选 ========== */
 /** 当前状态页签：all / 未处理 / 处理中 / 已归档 */
@@ -100,10 +125,17 @@ const pagedAlarms = computed(() =>
 
 /* ========== 4. 处理告警弹窗 ========== */
 const processVisible = ref(false)
-/** 弹窗模式：process 处理 / view 查看详情 */
+/** 弹窗模式：process 处理 / view 查看详情 / feedback 处理反馈 */
 const dialogMode = ref('process')
 /** 当前操作的告警对象 */
 const currentAlarm = ref(null)
+
+/** 弹窗标题随模式变化 */
+const dialogTitle = computed(() => {
+  if (dialogMode.value === 'view') return '告警详情'
+  if (dialogMode.value === 'feedback') return `处理反馈（${currentAlarm.value?.assignedTo || '处理人'}）`
+  return '处理告警'
+})
 
 const processFormRef = ref(null)
 const processForm = reactive({
@@ -116,9 +148,9 @@ const processRules = {
   result: [{ required: true, message: '请选择处理结果', trigger: 'change' }]
 }
 
-/** 打开处理弹窗 */
-const openProcess = (row) => {
-  dialogMode.value = 'process'
+/** 打开处理弹窗（mode=feedback 表示被派单人的处理反馈） */
+const openProcess = (row, mode = 'process') => {
+  dialogMode.value = mode
   currentAlarm.value = row
   processForm.opinion = ''
   // 默认选中最高频结果，减少漏选导致的校验失败
@@ -132,6 +164,62 @@ const openDetail = (row) => {
   dialogMode.value = 'view'
   currentAlarm.value = row
   processVisible.value = true
+}
+
+/* ========== 4.1 派单弹窗（把告警派给具体人员处理） ========== */
+const dispatchVisible = ref(false)
+const dispatchFormRef = ref(null)
+const dispatchForm = reactive({
+  assignee: '',
+  note: ''
+})
+
+const dispatchRules = {
+  assignee: [{ required: true, message: '请选择处理人', trigger: 'change' }]
+}
+
+/** 打开派单弹窗 */
+const openDispatch = (row) => {
+  currentAlarm.value = row
+  dispatchForm.assignee = ''
+  dispatchForm.note = ''
+  dispatchVisible.value = true
+  dispatchFormRef.value?.clearValidate()
+}
+
+/** 提交派单：状态置为「已派单」，等待处理人反馈 */
+const handleDispatchSubmit = () => {
+  dispatchFormRef.value?.validate((valid) => {
+    if (!valid) return
+
+    const idx = alarmList.value.findIndex((item) => item.id === currentAlarm.value.id)
+    if (idx === -1) {
+      ElMessage.error('告警不存在，派单失败')
+      return
+    }
+    const target = alarmList.value[idx]
+    const account = staffOptions.find((s) => s.nickname === dispatchForm.assignee)
+    Object.assign(target, {
+      status: '已派单',
+      claimBy: dispatchForm.assignee,
+      assignedTo: dispatchForm.assignee,
+      assignedUsername: account?.username || '',
+      assignedAt: new Date().toLocaleString(),
+      read: true
+    })
+    target.steps.push({
+      text: `管理员派单给 ${dispatchForm.assignee}${dispatchForm.note ? `（要求：${dispatchForm.note}）` : ''}`,
+      time: new Date().toLocaleString(),
+      done: true
+    })
+    target.steps.push({
+      text: `等待 ${dispatchForm.assignee} 处理反馈`,
+      time: '',
+      done: false
+    })
+    dispatchVisible.value = false
+    ElMessage.success(`已派单给 ${dispatchForm.assignee}`)
+  })
 }
 
 /** 提交处理：findIndex 写回共享数组，即时反馈（无假延时） */
@@ -152,14 +240,49 @@ const handleProcessSubmit = () => {
       result: processForm.result,
       read: true
     })
-    settleStep(target, `${target.claimBy}已提交处理意见`)
+    settleStep(
+      target,
+      dialogMode.value === 'feedback'
+        ? `${target.claimBy} 已反馈处理结果`
+        : `${target.claimBy}已提交处理意见`
+    )
     target.steps.push({
       text: `归档闭环（${processForm.result}）`,
       time: new Date().toLocaleString(),
       done: true
     })
+
+    // 处理结果为「需现场维修」时自动生成维修工单（同设备未完成工单自动去重）
+    if (processForm.result === '需现场维修') {
+      const res = createRepair({
+        deviceId: pickDeviceId(target.device),
+        deviceName: pickDeviceName(target.device),
+        parcel: target.parcel,
+        alertCode: target.code,
+        faultDesc: target.content,
+        level: target.level === '紧急' ? '紧急' : '一般',
+        reporter: target.claimBy
+      })
+      if (res.ok) {
+        target.steps.push({
+          text: `已生成维修工单 ${res.repair.code}，等待派单`,
+          time: new Date().toLocaleString(),
+          done: true
+        })
+        ElMessage.success(`告警已归档，并生成维修工单 ${res.repair.code}`)
+      } else {
+        target.steps.push({
+          text: `未新建维修工单：${res.reason}`,
+          time: new Date().toLocaleString(),
+          done: true
+        })
+        ElMessage.warning(`告警已归档；维修工单未新建：${res.reason}`)
+      }
+    } else {
+      ElMessage.success('告警已处理归档')
+    }
+
     processVisible.value = false
-    ElMessage.success('告警已处理归档')
   })
 }
 
@@ -266,6 +389,34 @@ const handleExport = () => {
       </div>
     </div>
 
+    <!-- ==================== 1.1 统计卡片 ==================== -->
+    <el-row :gutter="20" class="stat-row">
+      <el-col :xs="12" :sm="6">
+        <div class="stat-card">
+          <p class="stat-label">告警总数</p>
+          <p class="stat-value">{{ stats.total }}</p>
+        </div>
+      </el-col>
+      <el-col :xs="12" :sm="6">
+        <div class="stat-card">
+          <p class="stat-label">待处理</p>
+          <p class="stat-value stat-value--danger">{{ stats.pending }}</p>
+        </div>
+      </el-col>
+      <el-col :xs="12" :sm="6">
+        <div class="stat-card">
+          <p class="stat-label">处理中</p>
+          <p class="stat-value stat-value--warning">{{ stats.processing }}</p>
+        </div>
+      </el-col>
+      <el-col :xs="12" :sm="6">
+        <div class="stat-card">
+          <p class="stat-label">已归档</p>
+          <p class="stat-value stat-value--success">{{ stats.archived }}</p>
+        </div>
+      </el-col>
+    </el-row>
+
     <!-- ==================== 2. 告警列表卡片 ==================== -->
     <el-card class="list-card">
       <!-- 工具栏 -->
@@ -320,20 +471,41 @@ const handleExport = () => {
 
         <el-table-column label="处理状态" min-width="120">
           <template #default="{ row }">
-            <span
-              class="status-text"
-              :class="row.status === '未处理' ? 'is-pending' : row.status === '处理中' ? 'is-processing' : 'is-handled'"
-            >
+            <span class="status-text" :class="statusClass(row.status)">
               <span class="status-dot"></span>
               {{ row.status }}
             </span>
           </template>
         </el-table-column>
 
-        <el-table-column label="操作" min-width="120" fixed="right">
+        <el-table-column label="操作" min-width="180" fixed="right">
           <template #default="{ row }">
             <el-button
-              v-if="row.status !== '已归档'"
+              v-if="row.status === '未处理'"
+              link
+              class="action-btn"
+              @click="openProcess(row)"
+            >
+              处理
+            </el-button>
+            <el-button
+              v-if="row.status === '未处理'"
+              link
+              class="action-btn"
+              @click="openDispatch(row)"
+            >
+              派单
+            </el-button>
+            <el-button
+              v-else-if="row.status === '已派单'"
+              link
+              class="action-btn"
+              @click="openProcess(row, 'feedback')"
+            >
+              处理反馈
+            </el-button>
+            <el-button
+              v-else-if="row.status === '处理中'"
               link
               class="action-btn"
               @click="openProcess(row)"
@@ -360,7 +532,7 @@ const handleExport = () => {
     <!-- ==================== 3. 处理告警 / 告警详情弹窗 ==================== -->
     <el-dialog
       v-model="processVisible"
-      :title="dialogMode === 'view' ? '告警详情' : '处理告警'"
+      :title="dialogTitle"
       width="520px"
       class="alert-dialog"
       destroy-on-close
@@ -379,11 +551,15 @@ const handleExport = () => {
           <span class="readonly-label">异常数值</span>
           <span class="readonly-value">{{ currentAlarm?.abnormalValue }}</span>
         </div>
+        <div v-if="currentAlarm?.assignedTo" class="readonly-row">
+          <span class="readonly-label">派单处理人</span>
+          <span class="readonly-value">{{ currentAlarm.assignedTo }}（{{ currentAlarm.assignedAt }}）</span>
+        </div>
       </div>
 
-      <!-- 下半部分：管理员填写 -->
+      <!-- 下半部分：管理员填写（派单人反馈同样复用该表单） -->
       <el-form
-        v-if="dialogMode === 'process'"
+        v-if="dialogMode !== 'view'"
         ref="processFormRef"
         :model="processForm"
         :rules="processRules"
@@ -428,12 +604,64 @@ const handleExport = () => {
           {{ dialogMode === 'view' ? '关闭' : '取消' }}
         </el-button>
         <el-button
-          v-if="dialogMode === 'process'"
+          v-if="dialogMode !== 'view'"
           type="primary"
           @click="handleProcessSubmit"
         >
-          提交
+          {{ dialogMode === 'feedback' ? '提交反馈' : '提交' }}
         </el-button>
+      </template>
+    </el-dialog>
+
+    <!-- ==================== 3.1 派单弹窗 ==================== -->
+    <el-dialog
+      v-model="dispatchVisible"
+      title="派单处理"
+      width="520px"
+      class="alert-dialog"
+      destroy-on-close
+    >
+      <div class="readonly-box">
+        <div class="readonly-row">
+          <span class="readonly-label">告警设备</span>
+          <span class="readonly-value">{{ currentAlarm?.device }}</span>
+        </div>
+        <div class="readonly-row">
+          <span class="readonly-label">告警内容</span>
+          <span class="readonly-value">{{ currentAlarm?.content }}</span>
+        </div>
+      </div>
+
+      <el-form
+        ref="dispatchFormRef"
+        :model="dispatchForm"
+        :rules="dispatchRules"
+        label-position="top"
+        class="dialog-form"
+      >
+        <el-form-item label="处理人" prop="assignee">
+          <el-select v-model="dispatchForm.assignee" placeholder="请选择处理人">
+            <el-option
+              v-for="s in staffOptions"
+              :key="s.username"
+              :label="s.label"
+              :value="s.nickname"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="处理要求">
+          <el-input
+            v-model="dispatchForm.note"
+            type="textarea"
+            :rows="3"
+            placeholder="如：到现场检查电机与供电，处理完成后回填结果"
+          />
+        </el-form-item>
+      </el-form>
+
+      <template #footer>
+        <el-button class="cancel-btn" @click="dispatchVisible = false">取消</el-button>
+        <el-button type="primary" @click="handleDispatchSubmit">确认派单</el-button>
       </template>
     </el-dialog>
 
@@ -603,6 +831,44 @@ const handleExport = () => {
   }
 }
 
+/* ========== 统计卡片 ========== */
+.stat-row {
+  margin-bottom: 20px;
+}
+
+.stat-card {
+  padding: 20px 22px;
+  margin-bottom: 12px;
+  background-color: #ffffff;
+  border-radius: 16px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.04);
+
+  .stat-label {
+    margin-bottom: 10px;
+    font-size: 13px;
+    color: #9ca3af;
+  }
+
+  .stat-value {
+    font-size: 30px;
+    font-weight: 700;
+    line-height: 1.1;
+    color: #111827;
+
+    &--danger {
+      color: #ef4444;
+    }
+
+    &--warning {
+      color: #f59e0b;
+    }
+
+    &--success {
+      color: #10b981;
+    }
+  }
+}
+
 /* ========== 告警列表卡片 ========== */
 .list-card {
   :deep(.el-card__body) {
@@ -730,6 +996,14 @@ const handleExport = () => {
 
     .status-dot {
       background-color: #ef4444;
+    }
+  }
+
+  &.is-assigned {
+    color: #1d4ed8;
+
+    .status-dot {
+      background-color: #3b82f6;
     }
   }
 

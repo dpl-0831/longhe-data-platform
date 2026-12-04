@@ -14,7 +14,7 @@ import { mockUsers } from '@/mock/userData'
 
 /* ========== 1. 字典配置 ========== */
 /** 可分配的角色选项（角色多选框使用） */
-const roleOptions = ['超级管理员', '园区主管', '技术员', '普通农户']
+const roleOptions = ['超级管理员', '园区主管', '普通农户', '监管人员']
 
 /* ========== 2. Mock 用户数据（与角色管理页共用 src/mock/userData.js 单源） ========== */
 const userList = ref(mockUsers)

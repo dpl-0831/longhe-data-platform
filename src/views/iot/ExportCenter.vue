@@ -170,7 +170,7 @@ watch(filteredList, () => {
 
 /* ========== 4. 新建任务 ========== */
 const exportVisible = ref(false)
-const exportForm = reactive({ name: '', type: '设备历史数据', range: [], format: 'Excel' })
+const exportForm = reactive({ name: '', type: '设备历史数据', range: [], format: 'CSV' })
 
 const createTask = () => {
   if (!exportForm.name.trim()) {

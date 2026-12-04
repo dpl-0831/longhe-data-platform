@@ -60,7 +60,7 @@
               link
               type="success"
               v-perm="'task:clockin'"
-              @click="handleClockin(row)"
+              @click="openClockin(row)"
             >打卡</el-button>
           </template>
         </el-table-column>
@@ -102,6 +102,38 @@
         <el-button type="primary" @click="handleDispatch">确认派发</el-button>
       </template>
     </el-dialog>
+
+    <!-- 打卡弹窗：现场照片必填 + 农资消耗登记 -->
+    <ClockInDialog v-model="clockinVisible" :task="clockinTask" @confirmed="applyClockin" />
+
+    <!-- 打卡记录：展示时间、农资消耗与现场照片 -->
+    <el-dialog v-model="recordVisible" title="打卡记录" width="560px">
+      <template v-if="recordTask">
+        <el-descriptions :column="2" border size="small" class="record-info">
+          <el-descriptions-item label="工单号">{{ recordTask.code }}</el-descriptions-item>
+          <el-descriptions-item label="农事项目">{{ recordTask.name }}</el-descriptions-item>
+          <el-descriptions-item label="地块">{{ recordTask.parcel }}</el-descriptions-item>
+          <el-descriptions-item label="执行人">{{ recordTask.worker }}</el-descriptions-item>
+          <el-descriptions-item label="打卡时间">{{ recordTask.clockin || '未打卡' }}</el-descriptions-item>
+          <el-descriptions-item label="农资消耗">{{ recordTask.clockinMaterial || '无' }}</el-descriptions-item>
+        </el-descriptions>
+        <div v-if="recordTask.clockinPhotos?.length" class="record-photos">
+          <el-image
+            v-for="(src, i) in recordTask.clockinPhotos"
+            :key="i"
+            :src="src"
+            :preview-src-list="recordTask.clockinPhotos"
+            :initial-index="i"
+            fit="cover"
+            class="record-photo"
+          />
+        </div>
+        <el-empty v-else description="该工单暂无现场照片" :image-size="60" />
+      </template>
+      <template #footer>
+        <el-button @click="recordVisible = false">关闭</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -114,6 +146,7 @@ import { genSerial } from '@/utils/genSerial'
 import { mockPlans } from '@/mock/planData'
 import { mockTasks, nextTaskId, TASK_STATUS_TEXT, TASK_STATUS_TYPE } from '@/mock/taskData'
 import { mockStaff } from '@/mock/staffData'
+import ClockInDialog from '@/components/ClockInDialog.vue'
 
 const query = reactive({ keyword: '', status: '' })
 
@@ -227,24 +260,37 @@ const handleDispatch = () => {
   })
 }
 
-const viewRecord = row => ElMessage.info(`查看工单 ${row.code} 的打卡记录与现场照片`)
+/** 打卡记录弹窗：展示时间、农资消耗与现场照片 */
+const recordVisible = ref(false)
+const recordTask = ref(null)
+const viewRecord = (row) => {
+  recordTask.value = row
+  recordVisible.value = true
+}
 
-/** 工单打卡（task:clockin：超管/农户可执行，主管无此操作），状态写回共享数组 */
-const handleClockin = row => {
-  const idx = list.value.findIndex(t => t.id === row.id)
+/** 打卡弹窗（现场照片必填 + 农资消耗登记） */
+const clockinVisible = ref(false)
+const clockinTask = ref(null)
+const openClockin = (row) => {
+  clockinTask.value = row
+  clockinVisible.value = true
+}
+
+/** 打卡提交：写回共享工单数组，农户首页同步可见 */
+const applyClockin = (payload) => {
+  const idx = list.value.findIndex((t) => t.id === payload.id)
   if (idx === -1) {
     ElMessage.error('工单不存在，打卡失败')
     return
   }
-  const now = new Date()
-  const pad = n => String(n).padStart(2, '0')
-  const day = `${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
   Object.assign(list.value[idx], {
     status: 'done',
-    actualTime: `${now.getFullYear()}-${day}`,
-    clockin: `${day} ${pad(now.getHours())}:${pad(now.getMinutes())} 打卡`
+    actualTime: payload.actualTime,
+    clockin: payload.clockin,
+    clockinPhotos: payload.clockinPhotos,
+    clockinMaterial: payload.clockinMaterial
   })
-  ElMessage.success(`工单 ${row.code} 打卡成功，待主管确认`)
+  ElMessage.success(`工单 ${list.value[idx].code} 打卡成功，待主管确认`)
 }
 
 const handleSearch = () => { page.value = 1 }
@@ -255,5 +301,8 @@ const handleSearch = () => { page.value = 1 }
 .card-header { display: flex; justify-content: space-between; align-items: center; }
 .scope-hint { margin-left: 10px; font-size: 12px; color: #9ca3af; font-weight: 400; }
 .pager { margin-top: 16px; display: flex; justify-content: flex-end; }
+.record-info { margin-bottom: 16px; }
+.record-photos { display: flex; flex-wrap: wrap; gap: 8px; }
+.record-photo { width: 96px; height: 96px; border-radius: 8px; }
 .muted { color: #c0c4cc; }
 </style>

@@ -3,7 +3,7 @@
  *
  * 职责：
  * 1. 维护登录态（会话载荷含 token、用户信息与过期时间），持久化到 localStorage；
- * 2. 提供 login 方法（模拟登录接口）：校验三角色演示账号，写入角色 role 与管辖范围 scope；
+ * 2. 提供 login 方法（模拟登录接口）：校验四类角色演示账号，写入角色 role 与管辖范围 scope；
  * 3. 提供 logout / resetAuth 方法清除登录态；
  * 4. 提供 validateSession 供路由守卫做签名/过期/角色白名单三重校验，
  *    防止通过控制台伪造 localStorage 直接绕过身份验证（安全审计修复项 #1/#2）；
@@ -14,41 +14,19 @@
  * - 签名仅能防“直接改数”式本地篡改，属前端体验层加固；
  *   真正不可绕过的校验仍以后端签发/校验的令牌为准（后续接入真实接口时替换本模块）。
  *
- * 三类角色账号（RBAC 演示，仅开发环境注入，生产构建会被整体剔除，避免明文口令进构建产物）：
- *   admin     / admin123   → 超级管理员（全部园区）
- *   zy        / manager123 → 园区主管（管辖：示范一号园区）
- *   zhangsan  / farmer123  → 普通农户（所在：示范一号园区 · 一号温室大棚）
+ * 四类角色账号（RBAC 演示，仅开发环境注入，生产构建会被整体剔除，避免明文口令进构建产物）：
+ *   admin     / admin123    → 超级管理员（全部园区）
+ *   zy        / manager123  → 园区主管（管辖：示范一号园区）
+ *   zhangsan  / farmer123   → 普通农户（所在：示范一号园区 · 一号温室大棚）
+ *   jianguan  / regulator123 → 监管人员（只读：农药台账、采收批次、农残检测）
  */
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { ROLE_HOME, ROLE_LABEL } from '@/utils/permission'
+import { DEMO_ACCOUNTS } from '@/mock/accountData'
 
 /** 模拟后端账号表：仅开发环境保留，生产构建中为常量空对象（安全审计修复项 #3） */
-const MOCK_ACCOUNTS = import.meta.env.DEV
-  ? {
-      admin: {
-        password: 'admin123',
-        role: 'super_admin',
-        nickname: '超级管理员·陈总',
-        parks: null, // null = 不限园区（全局）
-        plots: null
-      },
-      zy: {
-        password: 'manager123',
-        role: 'park_manager',
-        nickname: '园区主管·王管理',
-        parks: ['示范一号园区'], // 仅管辖园区
-        plots: null
-      },
-      zhangsan: {
-        password: 'farmer123',
-        role: 'farmer',
-        nickname: '农户·张大山',
-        parks: ['示范一号园区'],
-        plots: ['一号温室大棚', '二号露天菜地'] // 名下地块
-      }
-    }
-  : {}
+const MOCK_ACCOUNTS = import.meta.env.DEV ? DEMO_ACCOUNTS : {}
 
 /** 会话有效期：8 小时，到期必须重新登录 */
 const SESSION_TTL = 8 * 60 * 60 * 1000
@@ -115,6 +93,9 @@ export const useUserStore = defineStore('user', () => {
           username: initialSession.username,
           nickname: initialSession.nickname,
           avatar: initialSession.avatar,
+          phone: initialSession.phone || '',
+          email: initialSession.email || '',
+          intro: initialSession.intro || '',
           role: initialSession.role,
           parks: initialSession.parks,
           plots: initialSession.plots
@@ -185,6 +166,29 @@ export const useUserStore = defineStore('user', () => {
   }
 
   /**
+   * 更新当前用户资料（个人中心「保存资料 / 更换头像」写回）
+   * 1. 合并资料字段到内存 userInfo（顶栏昵称、头像读取本仓库，保存后自动同步）；
+   * 2. 同步重写 localStorage 会话载荷并重新签名（沿用 login 的持久化写法），
+   *    保证刷新页面后资料不丢失，且签名校验仍能通过。
+   * @param {object} patch 资料字段（nickname / avatar / phone / email / intro 等）
+   */
+  function updateProfile(patch) {
+    if (!userInfo.value || !patch) return
+    userInfo.value = { ...userInfo.value, ...patch }
+
+    // 持久化同步：载荷变化后必须重新签名，否则刷新时签名校验不通过会被判为篡改
+    const raw = localStorage.getItem(SESSION_KEY)
+    if (!raw) return
+    try {
+      const payload = { ...JSON.parse(raw), ...patch }
+      localStorage.setItem(SESSION_KEY, JSON.stringify(payload))
+      localStorage.setItem(SESSION_SIG_KEY, signSession(payload))
+    } catch {
+      // 载荷损坏时不动持久化，内存态仍生效（守卫校验失败会兜底重建会话）
+    }
+  }
+
+  /**
    * 会话有效性校验（路由守卫每次导航调用）
    * 重新读取并校验签名/过期/角色白名单：
    * - 校验通过且令牌变化（例如重新登录）→ 同步内存态；
@@ -203,6 +207,9 @@ export const useUserStore = defineStore('user', () => {
         username: payload.username,
         nickname: payload.nickname,
         avatar: payload.avatar,
+        phone: payload.phone || '',
+        email: payload.email || '',
+        intro: payload.intro || '',
         role: payload.role,
         parks: payload.parks,
         plots: payload.plots
@@ -250,6 +257,7 @@ export const useUserStore = defineStore('user', () => {
     homePath,
     isLoggedIn,
     login,
+    updateProfile,
     validateSession,
     verifyPassword,
     resetAuth,

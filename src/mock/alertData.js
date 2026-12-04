@@ -19,10 +19,15 @@ export const ALERT_LEVELS = ['一般', '严重', '紧急']
 /** 告警等级 → el-tag type 映射 */
 export const ALERT_LEVEL_TAG = { 一般: 'info', 严重: 'warning', 紧急: 'danger' }
 
-/** 告警状态字典：筛选下拉、页签、标签统一引用 */
-export const ALERT_STATUS = ['未处理', '处理中', '已归档']
+/** 告警状态字典：筛选下拉、页签、标签统一引用（已派单 = 派给具体人员待处理反馈） */
+export const ALERT_STATUS = ['未处理', '已派单', '处理中', '已归档']
 /** 告警状态 → el-tag type 映射 */
-export const ALERT_STATUS_TAG = { 未处理: 'danger', 处理中: 'warning', 已归档: 'success' }
+export const ALERT_STATUS_TAG = {
+  未处理: 'danger',
+  已派单: 'primary',
+  处理中: 'warning',
+  已归档: 'success'
+}
 
 /** 处理结果选项（告警中心处理弹窗） */
 export const ALERT_RESULTS = ['已解决', '误报', '需现场维修']
@@ -55,13 +60,20 @@ export const settleStep = (alert, text, time = '') => {
 }
 
 /** 按状态生成处理流转时间线（详情页展示基线，运行时由 settleStep 推进） */
-const buildSteps = ({ time, rule, status, claimBy = '', opinion = '', result = '', claimTime = '' }) => {
+const buildSteps = ({ time, rule, status, claimBy = '', opinion = '', result = '', claimTime = '', assignedTo = '' }) => {
   const steps = [
     { text: '系统触发告警', time, done: true },
     { text: rule ? `监测数据越限，规则「${rule}」命中` : '监测数据越限，达到告警阈值', time, done: true }
   ]
   if (status === '未处理') {
     steps.push({ text: '等待管理员处理', time: '', done: false })
+    return steps
+  }
+  if (status === '已派单') {
+    steps.push(
+      { text: `管理员派单给 ${assignedTo || '处理人'}`, time: claimTime || time, done: true },
+      { text: `等待 ${assignedTo || '处理人'} 处理反馈`, time: '', done: false }
+    )
     return steps
   }
   steps.push({ text: `${claimBy || '管理员'}认领告警`, time: claimTime || time, done: true })

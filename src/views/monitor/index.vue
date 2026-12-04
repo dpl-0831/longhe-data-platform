@@ -12,6 +12,7 @@ import { computed, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Search, FullScreen } from '@element-plus/icons-vue'
 import { logger } from '@/utils/logger'
+import { cameraGroups } from '@/mock/cameraData'
 
 /** 日期格式化（抓图文件名用，YYYY-MM-DD） */
 const formatDate = (date) => {
@@ -21,37 +22,9 @@ const formatDate = (date) => {
   return `${y}-${m}-${d}`
 }
 
-/* ========== 1. Mock 摄像头数据 ========== */
-/** 分组：每个分组下挂具体摄像头，摄像头带 id / 名称 / 状态 */
-const cameraGroups = [
-  {
-    id: 'g1',
-    name: '1 号大棚',
-    children: [
-      { id: 'c1', name: '东侧摄像头', online: true },
-      { id: 'c2', name: '西侧摄像头', online: true },
-      { id: 'c3', name: '入口摄像头', online: true }
-    ]
-  },
-  {
-    id: 'g2',
-    name: '2 号大棚',
-    children: [
-      { id: 'c4', name: '东侧摄像头', online: true },
-      { id: 'c5', name: '西侧摄像头', online: false },
-      { id: 'c6', name: '育苗区摄像头', online: true }
-    ]
-  },
-  {
-    id: 'g3',
-    name: '3 号大棚',
-    children: [
-      { id: 'c7', name: '东侧摄像头', online: false },
-      { id: 'c8', name: '西侧摄像头', online: true },
-      { id: 'c9', name: '试验田摄像头', online: true }
-    ]
-  }
-]
+/* ========== 1. 摄像头数据（mock 单源） ========== */
+/** 分组与摄像头数据来自 @/mock/cameraData 单源（上方 import 引入），
+ *  页面内的搜索过滤均为 computed 派生新数组，不原地修改单源数据 */
 
 /** 把分组树拍平成 9 个摄像头的数组（grid 渲染用） */
 const cameraList = computed(() =>

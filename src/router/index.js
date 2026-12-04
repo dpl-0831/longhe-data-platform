@@ -100,6 +100,30 @@ const routes = [
         }
       },
       {
+        path: 'device/groups',
+        name: 'DeviceGroups',
+        component: () => import('@/views/device/DeviceGroups.vue'),
+        meta: {
+          title: '设备分组'
+        }
+      },
+      {
+        path: 'device/commands',
+        name: 'DeviceCommands',
+        component: () => import('@/views/device/CommandRecords.vue'),
+        meta: {
+          title: '控制记录'
+        }
+      },
+      {
+        path: 'device/repairs',
+        name: 'DeviceRepairs',
+        component: () => import('@/views/device/RepairOrders.vue'),
+        meta: {
+          title: '维修工单'
+        }
+      },
+      {
         path: 'analysis/trend',
         name: 'AnalysisTrend',
         component: () => import('@/views/analysis/trend.vue'),
@@ -333,6 +357,22 @@ const routes = [
         component: () => import('@/views/system/dict/index.vue'),
         meta: {
           title: '字典管理'
+        }
+      },
+      {
+        path: 'system/config',
+        name: 'SystemConfig',
+        component: () => import('@/views/system/config/index.vue'),
+        meta: {
+          title: '系统参数'
+        }
+      },
+      {
+        path: 'system/thirdparty',
+        name: 'SystemThirdParty',
+        component: () => import('@/views/system/thirdparty/index.vue'),
+        meta: {
+          title: '第三方配置'
         }
       },
       {

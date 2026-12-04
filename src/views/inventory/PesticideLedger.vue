@@ -53,7 +53,7 @@
         <el-table-column prop="operator" label="操作人" width="90" />
         <el-table-column label="操作" width="90" fixed="right">
           <template #default="{ row }">
-            <el-button v-if="!row.recycled" link type="primary" @click="markRecycled(row)">标记回收</el-button>
+            <el-button v-if="!row.recycled" link type="primary" v-perm="'pesticide:recycle'" @click="markRecycled(row)">标记回收</el-button>
           </template>
         </el-table-column>
       </el-table>

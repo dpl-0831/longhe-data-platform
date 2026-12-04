@@ -5,6 +5,34 @@
 -->
 <template>
   <div class="page">
+    <!-- ==================== 溯源统计卡片 ==================== -->
+    <el-row :gutter="20" class="stat-row">
+      <el-col :xs="12" :sm="6">
+        <div class="stat-card">
+          <p class="stat-label">批次总数</p>
+          <p class="stat-value">{{ stats.total }}</p>
+        </div>
+      </el-col>
+      <el-col :xs="12" :sm="6">
+        <div class="stat-card">
+          <p class="stat-label">已发布溯源码</p>
+          <p class="stat-value stat-value--success">{{ stats.published }}</p>
+        </div>
+      </el-col>
+      <el-col :xs="12" :sm="6">
+        <div class="stat-card">
+          <p class="stat-label">检测合格率</p>
+          <p class="stat-value stat-value--success">{{ stats.passRate }}%</p>
+        </div>
+      </el-col>
+      <el-col :xs="12" :sm="6">
+        <div class="stat-card">
+          <p class="stat-label">累计扫码量</p>
+          <p class="stat-value">{{ stats.scanCount }}</p>
+        </div>
+      </el-col>
+    </el-row>
+
     <el-card shadow="never" class="search-card">
       <el-form :inline="true" :model="query">
         <el-form-item label="批次号">
@@ -31,7 +59,7 @@
       <template #header>
         <div class="card-header">
           <span>采收批次</span>
-          <el-button type="primary" @click="router.push('/trace/batches/edit')">+ 登记批次</el-button>
+          <el-button type="primary" v-perm="'batch:create'" @click="router.push('/trace/batches/edit')">+ 登记批次</el-button>
         </div>
       </template>
       <el-table :data="pagedList" border stripe>
@@ -50,7 +78,8 @@
             <el-tag :type="row.lab === '已检测' ? 'success' : 'info'" size="small">{{ row.lab }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="260" fixed="right">
+        <!-- 监管人员为只读角色：整列写操作入口隐藏 -->
+        <el-table-column v-if="canEdit" label="操作" width="260" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="router.push({ path: '/trace/qrcode', query: { batchNo: row.batchNo } })">生成溯源码</el-button>
             <el-button link type="primary" @click="router.push({ path: '/trace/batches/edit', query: { batchNo: row.batchNo } })">编辑</el-button>
@@ -77,14 +106,31 @@ import { reactive, computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { mockBatches, syncBatchNoList } from '@/mock/batchData'
+import { useUserStore } from '@/store/user'
+import { can } from '@/utils/permission'
 
 const router = useRouter()
+const userStore = useUserStore()
+/** 是否具备批次写权限（监管人员为只读，操作列整体隐藏） */
+const canEdit = computed(() => can(userStore.role, 'batch:edit'))
 const parcels = ['一号温室大棚', '二号温室大棚', '草莓育苗棚', '果园地块1号']
 
 const query = reactive({ keyword: '', parcel: '', lab: '' })
 
 // 批次数据单源：与 LabTest / TraceConfig / QrcodeGenerate / TraceH5 共用
 const list = ref(mockBatches)
+
+/** 溯源统计：批次总数 / 已发布溯源码 / 检测合格率 / 累计扫码量（由批次单源实时计算） */
+const stats = computed(() => {
+  const detected = list.value.filter((b) => b.lab === '已检测')
+  const qualified = detected.filter((b) => b.labRecord?.result === '合格').length
+  return {
+    total: list.value.length,
+    published: list.value.filter((b) => b.published).length,
+    passRate: detected.length ? Math.round((qualified / detected.length) * 100) : 0,
+    scanCount: list.value.reduce((sum, b) => sum + (b.scanCount || 0), 0)
+  }
+})
 
 const filteredList = computed(() => list.value.filter(item =>
   (!query.keyword || item.batchNo.includes(query.keyword)) &&
@@ -133,6 +179,17 @@ const handleDelete = async (row) => {
 </script>
 
 <style scoped>
+.stat-row { margin-bottom: 16px; }
+.stat-card {
+  padding: 18px 20px;
+  margin-bottom: 12px;
+  background-color: #ffffff;
+  border-radius: 14px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.04);
+}
+.stat-label { margin-bottom: 10px; font-size: 13px; color: #9ca3af; }
+.stat-value { font-size: 28px; font-weight: 700; line-height: 1.1; color: #111827; }
+.stat-value--success { color: #10b981; }
 .search-card { margin-bottom: 16px; }
 .card-header { display: flex; justify-content: space-between; align-items: center; }
 .pager { margin-top: 16px; display: flex; justify-content: flex-end; }
