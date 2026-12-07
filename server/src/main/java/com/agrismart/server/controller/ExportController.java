@@ -45,9 +45,10 @@ public class ExportController {
     public ApiResponse<PageResult<Map<String, Object>>> listTasks(
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String type,
+            @RequestParam(required = false) String sort,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "10") int size) {
-        return ApiResponse.ok(service.listTasks(status, type, page, size));
+        return ApiResponse.ok(service.listTasks(status, type, sort, page, size));
     }
 
     @GetMapping("/export-tasks/{exportNo}")

@@ -4,8 +4,6 @@ server:
 spring:
   application:
     name: agrismart-server
-  jackson:
-    default-property-inclusion: non_null
 
 app:
   export-dir: ./storage/exports

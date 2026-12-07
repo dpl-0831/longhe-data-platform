@@ -28,9 +28,10 @@ public class TraceController {
             @RequestParam(required = false) String product,
             @RequestParam(required = false) String parcelId,
             @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String sort,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "10") int size) {
-        return ApiResponse.ok(service.listBatches(status, product, parcelId, keyword, page, size));
+        return ApiResponse.ok(service.listBatches(status, product, parcelId, keyword, sort, page, size));
     }
 
     @PostMapping("/batches")

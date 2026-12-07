@@ -2,6 +2,7 @@ package com.agrismart.server.service;
 
 import com.agrismart.server.common.ApiException;
 import com.agrismart.server.common.PageResult;
+import com.agrismart.server.common.Sorts;
 import com.agrismart.server.dto.Requests;
 import com.agrismart.server.model.InventoryRecord;
 import com.agrismart.server.model.Material;
@@ -16,6 +17,8 @@ import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
 
 @Service
 public class InventoryService {
@@ -28,12 +31,18 @@ public class InventoryService {
         this.idempotency = idempotency;
     }
 
-    public PageResult<Material> listMaterials(String category, String keyword, int page, int size) {
+    public PageResult<Material> listMaterials(String category, String keyword, String sort,
+                                              int page, int size) {
+        Map<String, Function<Material, Comparable>> sortable = Map.of(
+                "materialId", m -> m.materialId,
+                "name", m -> m.name,
+                "stock", m -> m.stock,
+                "category", m -> m.category);
         List<Material> list = store.materials.stream()
                 .filter(m -> category == null || category.isBlank() || category.equals(m.category))
                 .filter(m -> keyword == null || keyword.isBlank()
                         || (m.materialId + m.name).contains(keyword))
-                .sorted(Comparator.comparing(m -> m.materialId))
+                .sorted(Sorts.apply(sort, sortable, Comparator.comparing(m -> m.materialId)))
                 .toList();
         return PageResult.of(list, page, size);
     }
@@ -116,10 +125,17 @@ public class InventoryService {
     }
 
     public PageResult<InventoryRecord> listRecords(String type, String materialId, String keyword,
-                                                    String startDate, String endDate, int page, int size) {
+                                                    String startDate, String endDate, String sort,
+                                                    int page, int size) {
         if (startDate != null && !startDate.isBlank()) validateDate(startDate, "startDate");
         if (endDate != null && !endDate.isBlank()) validateDate(endDate, "endDate");
+        validateRange(startDate, endDate);
         String normalizedType = type == null ? null : type.toUpperCase();
+        Map<String, Function<InventoryRecord, Comparable>> sortable = Map.of(
+                "createdAt", r -> r.createdAt,
+                "recordNo", r -> r.recordNo,
+                "qty", r -> r.qty,
+                "type", r -> r.type);
         List<InventoryRecord> list = store.inventoryRecords.stream()
                 .filter(r -> normalizedType == null || normalizedType.isBlank() || normalizedType.equals(r.type))
                 .filter(r -> materialId == null || materialId.isBlank() || materialId.equals(r.materialId))
@@ -129,21 +145,29 @@ public class InventoryService {
                         || r.createdAt.substring(0, 10).compareTo(startDate) >= 0)
                 .filter(r -> endDate == null || endDate.isBlank()
                         || r.createdAt.substring(0, 10).compareTo(endDate) <= 0)
-                .sorted(Comparator.comparing((InventoryRecord r) -> r.createdAt).reversed())
+                .sorted(Sorts.apply(sort, sortable,
+                        Comparator.comparing((InventoryRecord r) -> r.createdAt).reversed()))
                 .toList();
         return PageResult.of(list, page, size);
     }
 
     public PageResult<PesticideRecord> listPesticide(String materialId, String parcelId,
-                                                      String startDate, String endDate, int page, int size) {
+                                                      String startDate, String endDate, String sort,
+                                                      int page, int size) {
         if (startDate != null && !startDate.isBlank()) validateDate(startDate, "startDate");
         if (endDate != null && !endDate.isBlank()) validateDate(endDate, "endDate");
+        validateRange(startDate, endDate);
+        Map<String, Function<PesticideRecord, Comparable>> sortable = Map.of(
+                "useDate", r -> r.useDate,
+                "recordNo", r -> r.recordNo,
+                "qty", r -> r.qty);
         List<PesticideRecord> list = store.pesticideLedger.stream()
                 .filter(r -> materialId == null || materialId.isBlank() || materialId.equals(r.materialId))
                 .filter(r -> parcelId == null || parcelId.isBlank() || parcelId.equals(r.parcelId))
                 .filter(r -> startDate == null || startDate.isBlank() || r.useDate.compareTo(startDate) >= 0)
                 .filter(r -> endDate == null || endDate.isBlank() || r.useDate.compareTo(endDate) <= 0)
-                .sorted(Comparator.comparing((PesticideRecord r) -> r.useDate).reversed())
+                .sorted(Sorts.apply(sort, sortable,
+                        Comparator.comparing((PesticideRecord r) -> r.useDate).reversed()))
                 .toList();
         return PageResult.of(list, page, size);
     }
@@ -154,6 +178,14 @@ public class InventoryService {
         } catch (DateTimeParseException ex) {
             throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, 42201,
                     field + " 必须是 yyyy-MM-dd 格式的有效日期");
+        }
+    }
+
+    private void validateRange(String startDate, String endDate) {
+        if (startDate != null && !startDate.isBlank()
+                && endDate != null && !endDate.isBlank()
+                && startDate.compareTo(endDate) > 0) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, 42201, "开始日期不能晚于结束日期");
         }
     }
 }

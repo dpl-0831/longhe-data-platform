@@ -2,6 +2,7 @@ package com.agrismart.server.service;
 
 import com.agrismart.server.common.ApiException;
 import com.agrismart.server.common.PageResult;
+import com.agrismart.server.common.Sorts;
 import com.agrismart.server.dto.Requests;
 import com.agrismart.server.export.ExportFileWriter;
 import com.agrismart.server.export.ExportFileWriter.ExportFile;
@@ -21,8 +22,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.Executors;import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 @Service
@@ -91,11 +91,17 @@ public class ExportService {
         });
     }
 
-    public PageResult<Map<String, Object>> listTasks(String status, String type, int page, int size) {
+    public PageResult<Map<String, Object>> listTasks(String status, String type, String sort,
+                                                     int page, int size) {
+        Map<String, java.util.function.Function<ExportTask, Comparable>> sortable = Map.of(
+                "createdAt", t -> t.createdAt,
+                "exportNo", t -> t.exportNo,
+                "status", t -> t.status);
         List<Map<String, Object>> list = store.exportTasks.stream()
                 .filter(t -> status == null || status.isBlank() || status.equals(t.status))
                 .filter(t -> type == null || type.isBlank() || type.equals(t.type))
-                .sorted((a, b) -> b.createdAt.compareTo(a.createdAt))
+                .sorted(Sorts.apply(sort, sortable,
+                        (a, b) -> b.createdAt.compareTo(a.createdAt)))
                 .map(this::view)
                 .toList();
         return PageResult.of(list, page, size);

@@ -31,9 +31,10 @@ public class FarmController {
             @RequestParam(required = false) String parcelId,
             @RequestParam(required = false) String startDate,
             @RequestParam(required = false) String endDate,
+            @RequestParam(required = false) String sort,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "10") int size) {
-        return ApiResponse.ok(service.listPlans(status, keyword, parcelId, startDate, endDate, page, size));
+        return ApiResponse.ok(service.listPlans(status, keyword, parcelId, startDate, endDate, sort, page, size));
     }
 
     @GetMapping("/plans/{planNo}")
@@ -65,9 +66,10 @@ public class FarmController {
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String workerId,
             @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String sort,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "10") int size) {
-        return ApiResponse.ok(service.listTasks(status, workerId, keyword, page, size));
+        return ApiResponse.ok(service.listTasks(status, workerId, keyword, sort, page, size));
     }
 
     @PostMapping("/tasks/{taskNo}/assign")
@@ -88,9 +90,10 @@ public class FarmController {
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String startDate,
             @RequestParam(required = false) String endDate,
+            @RequestParam(required = false) String sort,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "10") int size) {
-        return ApiResponse.ok(service.listLedger(parcelId, keyword, startDate, endDate, page, size));
+        return ApiResponse.ok(service.listLedger(parcelId, keyword, startDate, endDate, sort, page, size));
     }
 
     @GetMapping("/staff")
@@ -98,8 +101,9 @@ public class FarmController {
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String post,
             @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String sort,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "10") int size) {
-        return ApiResponse.ok(service.listStaff(status, post, keyword, page, size));
+        return ApiResponse.ok(service.listStaff(status, post, keyword, sort, page, size));
     }
 }

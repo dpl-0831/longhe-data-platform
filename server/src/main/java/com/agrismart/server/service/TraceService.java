@@ -2,6 +2,7 @@ package com.agrismart.server.service;
 
 import com.agrismart.server.common.ApiException;
 import com.agrismart.server.common.PageResult;
+import com.agrismart.server.common.Sorts;
 import com.agrismart.server.dto.Requests;
 import com.agrismart.server.model.Batch;
 import com.agrismart.server.model.LabTest;
@@ -19,6 +20,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
 @Service
 public class TraceService {
@@ -32,14 +34,20 @@ public class TraceService {
     }
 
     public PageResult<Map<String, Object>> listBatches(String status, String product, String parcelId,
-                                                        String keyword, int page, int size) {
+                                                        String keyword, String sort, int page, int size) {
+        Map<String, Function<Batch, Comparable>> sortable = Map.of(
+                "harvestDate", b -> b.harvestDate,
+                "createdAt", b -> b.createdAt,
+                "batchNo", b -> b.batchNo,
+                "status", b -> b.status);
         List<Map<String, Object>> list = store.batches.stream()
                 .filter(b -> status == null || status.isBlank() || status.equals(b.status))
                 .filter(b -> product == null || product.isBlank() || product.equals(b.product))
                 .filter(b -> parcelId == null || parcelId.isBlank() || parcelId.equals(b.parcelId))
                 .filter(b -> keyword == null || keyword.isBlank()
                         || (b.batchNo + b.product + b.parcelName).contains(keyword))
-                .sorted(Comparator.comparing((Batch b) -> b.harvestDate).reversed())
+                .sorted(Sorts.apply(sort, sortable,
+                        Comparator.comparing((Batch b) -> b.harvestDate).reversed()))
                 .map(this::view)
                 .toList();
         return PageResult.of(list, page, size);

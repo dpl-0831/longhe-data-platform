@@ -25,9 +25,10 @@ public class InventoryController {
     public ApiResponse<PageResult<Material>> listMaterials(
             @RequestParam(required = false) String category,
             @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String sort,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "10") int size) {
-        return ApiResponse.ok(service.listMaterials(category, keyword, page, size));
+        return ApiResponse.ok(service.listMaterials(category, keyword, sort, page, size));
     }
 
     @PostMapping("/inventory-records")
@@ -46,9 +47,10 @@ public class InventoryController {
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String startDate,
             @RequestParam(required = false) String endDate,
+            @RequestParam(required = false) String sort,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "10") int size) {
-        return ApiResponse.ok(service.listRecords(type, materialId, keyword, startDate, endDate, page, size));
+        return ApiResponse.ok(service.listRecords(type, materialId, keyword, startDate, endDate, sort, page, size));
     }
 
     @GetMapping("/pesticide-ledger")
@@ -57,8 +59,9 @@ public class InventoryController {
             @RequestParam(required = false) String parcelId,
             @RequestParam(required = false) String startDate,
             @RequestParam(required = false) String endDate,
+            @RequestParam(required = false) String sort,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "10") int size) {
-        return ApiResponse.ok(service.listPesticide(materialId, parcelId, startDate, endDate, page, size));
+        return ApiResponse.ok(service.listPesticide(materialId, parcelId, startDate, endDate, sort, page, size));
     }
 }

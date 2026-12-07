@@ -2,6 +2,7 @@ package com.agrismart.server.service;
 
 import com.agrismart.server.common.ApiException;
 import com.agrismart.server.common.PageResult;
+import com.agrismart.server.common.Sorts;
 import com.agrismart.server.dto.Requests;
 import com.agrismart.server.model.LedgerRecord;
 import com.agrismart.server.model.Parcel;
@@ -19,6 +20,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
 @Service
 public class FarmService {
@@ -32,9 +34,15 @@ public class FarmService {
     }
 
     public PageResult<Plan> listPlans(String status, String keyword, String parcelId,
-                                      String startDate, String endDate, int page, int size) {
+                                      String startDate, String endDate, String sort, int page, int size) {
         if (startDate != null && !startDate.isBlank()) validateDate(startDate, "startDate");
         if (endDate != null && !endDate.isBlank()) validateDate(endDate, "endDate");
+        validateRange(startDate, endDate);
+        Map<String, Function<Plan, Comparable>> sortable = Map.of(
+                "planDate", p -> p.planDate,
+                "createdAt", p -> p.createdAt,
+                "planNo", p -> p.planNo,
+                "status", p -> p.status);
         List<Plan> list = store.plans.stream()
                 .filter(p -> status == null || status.isBlank() || status.equals(p.status))
                 .filter(p -> parcelId == null || parcelId.isBlank() || parcelId.equals(p.parcelId))
@@ -42,7 +50,8 @@ public class FarmService {
                         || (p.planNo + p.name).contains(keyword))
                 .filter(p -> startDate == null || startDate.isBlank() || p.planDate.compareTo(startDate) >= 0)
                 .filter(p -> endDate == null || endDate.isBlank() || p.planDate.compareTo(endDate) <= 0)
-                .sorted(Comparator.comparing((Plan p) -> p.planDate).reversed())
+                .sorted(Sorts.apply(sort, sortable,
+                        Comparator.comparing((Plan p) -> p.planDate).reversed()))
                 .toList();
         return PageResult.of(list, page, size);
     }
@@ -137,13 +146,20 @@ public class FarmService {
         return task;
     }
 
-    public PageResult<Task> listTasks(String status, String workerId, String keyword, int page, int size) {
+    public PageResult<Task> listTasks(String status, String workerId, String keyword, String sort,
+                                      int page, int size) {
+        Map<String, Function<Task, Comparable>> sortable = Map.of(
+                "createdAt", t -> t.createdAt,
+                "deadline", t -> t.deadline,
+                "taskNo", t -> t.taskNo,
+                "status", t -> t.status);
         List<Task> list = store.tasks.stream()
                 .filter(t -> status == null || status.isBlank() || status.equals(t.status))
                 .filter(t -> workerId == null || workerId.isBlank() || workerId.equals(t.workerId))
                 .filter(t -> keyword == null || keyword.isBlank()
                         || (t.taskNo + t.name).contains(keyword))
-                .sorted(Comparator.comparing((Task t) -> t.createdAt).reversed())
+                .sorted(Sorts.apply(sort, sortable,
+                        Comparator.comparing((Task t) -> t.createdAt).reversed()))
                 .toList();
         return PageResult.of(list, page, size);
     }
@@ -198,6 +214,7 @@ public class FarmService {
         record.quantity = quantity;
         record.unit = request.unit() == null ? "" : request.unit();
         record.remark = request.remark() == null ? "" : request.remark();
+        record.photos = request.photos() == null ? List.of() : request.photos();
         store.ledger.add(0, record);
 
         if (plan != null) {
@@ -216,27 +233,39 @@ public class FarmService {
     }
 
     public PageResult<LedgerRecord> listLedger(String parcelId, String keyword, String startDate,
-                                               String endDate, int page, int size) {
+                                               String endDate, String sort, int page, int size) {
         if (startDate != null && !startDate.isBlank()) validateDate(startDate, "startDate");
         if (endDate != null && !endDate.isBlank()) validateDate(endDate, "endDate");
+        validateRange(startDate, endDate);
+        Map<String, Function<LedgerRecord, Comparable>> sortable = Map.of(
+                "workDate", r -> r.workDate,
+                "recordNo", r -> r.recordNo,
+                "operator", r -> r.operator);
         List<LedgerRecord> list = store.ledger.stream()
                 .filter(r -> parcelId == null || parcelId.isBlank() || parcelId.equals(r.parcelId))
                 .filter(r -> keyword == null || keyword.isBlank()
                         || (r.recordNo + r.parcelName + r.content).contains(keyword))
                 .filter(r -> startDate == null || startDate.isBlank() || r.workDate.compareTo(startDate) >= 0)
                 .filter(r -> endDate == null || endDate.isBlank() || r.workDate.compareTo(endDate) <= 0)
-                .sorted(Comparator.comparing((LedgerRecord r) -> r.workDate).reversed())
+                .sorted(Sorts.apply(sort, sortable,
+                        Comparator.comparing((LedgerRecord r) -> r.workDate).reversed()))
                 .toList();
         return PageResult.of(list, page, size);
     }
 
-    public PageResult<Staff> listStaff(String status, String post, String keyword, int page, int size) {
+    public PageResult<Staff> listStaff(String status, String post, String keyword, String sort,
+                                       int page, int size) {
+        Map<String, Function<Staff, Comparable>> sortable = Map.of(
+                "staffId", s -> s.staffId,
+                "name", s -> s.name,
+                "status", s -> s.status,
+                "post", s -> s.post);
         List<Staff> list = store.staff.stream()
                 .filter(s -> status == null || status.isBlank() || status.equals(s.status))
                 .filter(s -> post == null || post.isBlank() || post.equals(s.post))
                 .filter(s -> keyword == null || keyword.isBlank()
                         || (s.staffId + s.name).contains(keyword))
-                .sorted(Comparator.comparing(s -> s.staffId))
+                .sorted(Sorts.apply(sort, sortable, Comparator.comparing(s -> s.staffId)))
                 .toList();
         return PageResult.of(list, page, size);
     }
@@ -273,6 +302,14 @@ public class FarmService {
         } catch (DateTimeParseException ex) {
             throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, 42201,
                     field + " 必须是 yyyy-MM-dd 格式的有效日期");
+        }
+    }
+
+    private void validateRange(String startDate, String endDate) {
+        if (startDate != null && !startDate.isBlank()
+                && endDate != null && !endDate.isBlank()
+                && startDate.compareTo(endDate) > 0) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, 42201, "开始日期不能晚于结束日期");
         }
     }
 }
