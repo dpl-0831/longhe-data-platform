@@ -14,6 +14,7 @@ import java.util.regex.Pattern;
  *   <li>系统管理：仅超级管理员；</li>
  *   <li>主管工作台：仅超级管理员与园区主管；</li>
  *   <li>设备与物联、视频监控的写操作：维修接单/完工允许农户，其余仅超级管理员与园区主管；</li>
+ *   <li>生产农事的写操作：仅超级管理员与园区主管，工单完工打卡额外允许农户；</li>
  *   <li>其余查询接口：所有已登录角色。</li>
  * </ul>
  * 请求 URI 可能携带应用上下文路径 /api，匹配前统一去除。</p>
@@ -29,6 +30,9 @@ public final class AuthorizationRules {
 
   private static final Pattern REPAIR_ACTION =
       Pattern.compile("^/v1/iot/repairs/\\d+/(accept|complete)$");
+
+  private static final Pattern FARM_TASK_COMPLETE =
+      Pattern.compile("^/v1/farm/tasks/\\d+/complete$");
 
   private AuthorizationRules() {
   }
@@ -66,6 +70,12 @@ public final class AuthorizationRules {
     boolean write = !"GET".equalsIgnoreCase(method) && !"HEAD".equalsIgnoreCase(method);
     if (write && (path.startsWith("/v1/iot") || path.startsWith("/v1/monitor"))) {
       if (REPAIR_ACTION.matcher(path).matches()) {
+        return ROLE_PARK_MANAGER.equals(role) || ROLE_FARMER.equals(role);
+      }
+      return ROLE_PARK_MANAGER.equals(role);
+    }
+    if (write && path.startsWith("/v1/farm")) {
+      if (FARM_TASK_COMPLETE.matcher(path).matches()) {
         return ROLE_PARK_MANAGER.equals(role) || ROLE_FARMER.equals(role);
       }
       return ROLE_PARK_MANAGER.equals(role);

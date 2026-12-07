@@ -19,9 +19,9 @@ spring:
     date-format: yyyy-MM-dd HH:mm:ss
   servlet:
     multipart:
-      # 头像上传限制：单文件 5MB，与接口设计报告一致
-      max-file-size: 5MB
-      max-request-size: 6MB
+      # 通用业务附件限制：单文件 10MB；头像由业务层单独限制为 5MB
+      max-file-size: 10MB
+      max-request-size: 12MB
 
 agrismart:
   jwt:

@@ -121,7 +121,7 @@ public class GlobalExceptionHandler {
   public ResponseEntity<ApiResponse<Void>> handleMaxUploadSize(
       MaxUploadSizeExceededException exception) {
     log.warn("上传文件超过大小限制 message={}", exception.getMessage());
-    return build(ErrorCode.VALIDATION_FAILED, "上传文件大小不能超过5MB");
+    return build(ErrorCode.VALIDATION_FAILED, "上传文件大小不能超过10MB");
   }
 
   /**
