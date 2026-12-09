@@ -28,6 +28,9 @@ public class AuthInterceptor implements HandlerInterceptor {
   /** 当前登录角色编码的请求属性名 */
   public static final String ATTR_ROLE = "authRole";
 
+  /** 免登录公开接口前缀：消费者扫码溯源 */
+  public static final String PUBLIC_PREFIX = "/v1/public/";
+
   private static final String AUTHORIZATION_HEADER = "Authorization";
   private static final String BEARER_PREFIX = "Bearer ";
 
@@ -44,6 +47,9 @@ public class AuthInterceptor implements HandlerInterceptor {
   public boolean preHandle(HttpServletRequest request, HttpServletResponse response,
       Object handler) {
     if ("OPTIONS".equalsIgnoreCase(request.getMethod())) {
+      return true;
+    }
+    if (isPublicPath(request)) {
       return true;
     }
 
@@ -66,5 +72,22 @@ public class AuthInterceptor implements HandlerInterceptor {
 
     AuthorizationRules.check(request.getMethod(), request.getRequestURI(), payload.role());
     return true;
+  }
+
+  /**
+   * 判断是否为免登录公开接口。
+   *
+   * <p>消费者扫码溯源页无需令牌，跳过验签与角色校验。</p>
+   *
+   * @param request 当前请求
+   * @return true 表示免登录
+   */
+  private boolean isPublicPath(HttpServletRequest request) {
+    String uri = request.getRequestURI();
+    String context = request.getContextPath();
+    String path = (context != null && !context.isEmpty() && uri.startsWith(context))
+        ? uri.substring(context.length())
+        : uri;
+    return path.startsWith(PUBLIC_PREFIX);
   }
 }

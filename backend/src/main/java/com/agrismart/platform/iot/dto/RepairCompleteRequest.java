@@ -15,7 +15,7 @@ import java.util.List;
  */
 public record RepairCompleteRequest(
     @NotEmpty(message = "完工照片不能为空")
-    @Size(min = 1, max = 3, message = "完工照片须为1-3张")
+    @Size(max = 3, message = "完工照片须为1-3张")
     List<@NotBlank(message = "照片地址不能为空") String> photos,
 
     @NotBlank(message = "故障原因不能为空")

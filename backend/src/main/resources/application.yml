@@ -42,7 +42,7 @@ agrismart:
   upload:
     # 上传文件本地存储目录（相对启动目录）与对外访问前缀
     dir: uploads
-    base-url: http://localhost:8080/api
+    base-url: ${UPLOAD_BASE_URL:http://localhost:8080/api}
 
 logging:
   file:

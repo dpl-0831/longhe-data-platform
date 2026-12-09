@@ -15,6 +15,9 @@ import java.util.regex.Pattern;
  *   <li>主管工作台：仅超级管理员与园区主管；</li>
  *   <li>设备与物联、视频监控的写操作：维修接单/完工允许农户，其余仅超级管理员与园区主管；</li>
  *   <li>生产农事的写操作：仅超级管理员与园区主管，工单完工打卡额外允许农户；</li>
+ *   <li>告警消息中心：四类角色可读，认领额外允许农户，规则与处置写入仅超级管理员与园区主管；</li>
+ *   <li>质量安全溯源与农资库存：四类角色可读，写入额外允许农户；</li>
+ *   <li>/v1/public/**：免登录公开接口；</li>
  *   <li>其余查询接口：所有已登录角色。</li>
  * </ul>
  * 请求 URI 可能携带应用上下文路径 /api，匹配前统一去除。</p>
@@ -34,6 +37,12 @@ public final class AuthorizationRules {
   private static final Pattern FARM_TASK_COMPLETE =
       Pattern.compile("^/v1/farm/tasks/\\d+/complete$");
 
+  private static final Pattern ALERT_CLAIM =
+      Pattern.compile("^/v1/alerts/\\d+/claim$");
+
+  /** 免登录公开接口前缀：消费者扫码溯源 */
+  private static final String PUBLIC_PREFIX = "/v1/public/";
+
   private AuthorizationRules() {
   }
 
@@ -46,14 +55,17 @@ public final class AuthorizationRules {
    * @return true 表示允许
    */
   public static boolean isAllowed(String method, String uri, String role) {
-    if (role == null || role.isBlank()) {
-      return false;
-    }
     if ("OPTIONS".equalsIgnoreCase(method)) {
       return true;
     }
 
     String path = normalize(uri);
+    if (path.startsWith(PUBLIC_PREFIX)) {
+      return true;
+    }
+    if (role == null || role.isBlank()) {
+      return false;
+    }
     if (path.startsWith("/v1/auth/")) {
       return true;
     }
@@ -79,6 +91,24 @@ public final class AuthorizationRules {
         return ROLE_PARK_MANAGER.equals(role) || ROLE_FARMER.equals(role);
       }
       return ROLE_PARK_MANAGER.equals(role);
+    }
+    if (write && path.startsWith("/v1/alerts/rules")) {
+      return ROLE_PARK_MANAGER.equals(role);
+    }
+    if (write && path.startsWith("/v1/alerts")) {
+      if (ALERT_CLAIM.matcher(path).matches()) {
+        return true;
+      }
+      return ROLE_PARK_MANAGER.equals(role);
+    }
+    if (write && path.startsWith("/v1/trace")) {
+      return ROLE_PARK_MANAGER.equals(role) || ROLE_FARMER.equals(role);
+    }
+    if (write && path.startsWith("/v1/inventory/materials")) {
+      return ROLE_PARK_MANAGER.equals(role);
+    }
+    if (write && path.startsWith("/v1/inventory")) {
+      return ROLE_PARK_MANAGER.equals(role) || ROLE_FARMER.equals(role);
     }
     return true;
   }
