@@ -63,7 +63,7 @@
       </section>
 
       <div class="footer">
-        <span>智慧农业综合管理平台 · 消费者溯源</span>
+        <span>陇禾数据管控平台 · 消费者溯源</span>
       </div>
     </div>
   </div>

@@ -118,51 +118,51 @@ export const useUserStore = defineStore('user', () => {
 
   // ========== actions ==========
   /**
-   * 登录（模拟调用登录接口）
-   * 1. 校验用户名与密码（不存在的账号或密码错误均抛出异常）；
-   * 2. 成功后生成带签名与过期时间的会话载荷，持久化到 localStorage。
+   * 登录（真实调用 POST /auth/login）
+   * 1. 提交账号密码到后端，由服务端校验并签发 JWT；
+   * 2. 成功后把令牌与用户信息（含 role / parks / plots 数据范围）写入本地会话并持久化；
+   * 3. 失败时抛出后端业务原因（账号不存在 / 密码错误 / 账号锁定）。
    * @param {string} username 用户名
    * @param {string} password 密码
    * @returns {Promise<object>} 用户信息
    */
-  function login(username, password) {
-    return new Promise((resolve, reject) => {
-      setTimeout(() => {
-        const account = MOCK_ACCOUNTS[username]
-        if (!account) {
-          reject(new Error('账号不存在，请使用演示账号登录'))
-          return
-        }
-        if (account.password !== password) {
-          reject(new Error('密码错误，请重新输入'))
-          return
-        }
+  async function login(username, password) {
+    // 动态引入 request：避免 store 与 request 的顶层循环依赖
+    const { default: request } = await import('@/utils/request')
 
-        const profile = {
-          username,
-          nickname: account.nickname,
-          avatar: '',
-          role: account.role,
-          parks: account.parks,
-          plots: account.plots
-        }
-        // 会话载荷：令牌 + 用户信息 + 过期时间，整体参与签名
-        const payload = {
-          token: 'sess-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10),
-          ...profile,
-          exp: Date.now() + SESSION_TTL
-        }
+    let res
+    try {
+      res = await request.post('/auth/login', { username, password })
+    } catch (error) {
+      // 后端业务错误已带中文 message，转成 Error 交给登录页双通道展示
+      throw new Error(error.response?.data?.message || '登录失败，请稍后重试')
+    }
 
-        // 持久化到 localStorage（签名与载荷分开存放）
-        localStorage.setItem(SESSION_KEY, JSON.stringify(payload))
-        localStorage.setItem(SESSION_SIG_KEY, signSession(payload))
+    // 响应体：{ code, data: { token, tokenType, expiresIn, user } }
+    const data = res.data
+    const profile = {
+      username: data.user.username,
+      nickname: data.user.nickname,
+      avatar: data.user.avatar || '',
+      role: data.user.role,
+      parks: data.user.parks ?? null,
+      plots: data.user.plots ?? null
+    }
+    // 会话载荷：后端签发的 JWT + 用户信息 + 过期时间，整体参与本地签名
+    const payload = {
+      token: data.token,
+      ...profile,
+      exp: Date.now() + SESSION_TTL
+    }
 
-        token.value = payload.token
-        userInfo.value = profile
+    // 持久化到 localStorage（签名与载荷分开存放）
+    localStorage.setItem(SESSION_KEY, JSON.stringify(payload))
+    localStorage.setItem(SESSION_SIG_KEY, signSession(payload))
 
-        resolve(userInfo.value)
-      }, 600)
-    })
+    token.value = payload.token
+    userInfo.value = profile
+
+    return userInfo.value
   }
 
   /**

@@ -5,17 +5,21 @@
  * 页面结构：
  * 1. 顶部：状态页签（全部 / 待派单 / 待接单 / 维修中 / 待验收 / 已完成）+ 设备报修按钮；
  * 2. 主体：工单表格（设备/工单号搜索、紧急程度筛选）；
- * 3. 操作弹窗：派单 / 完工提交 / 验收 / 详情时间线；
- * 4. 设备报修弹窗（手工建单，与告警转维修共用 createRepair）。
+ * 3. 操作弹窗：派单 / 完工提交 / 验收 / 详情；
+ * 4. 设备报修弹窗（手工建单）。
+ *
+ * 说明：列表与派单 / 接单 / 完工 / 验收均走后端真实接口（/v1/iot/repairs），
+ * 农户端按「维修人 = 当前登录人」过滤出派给自己的工单；「设备报修」暂无后端
+ * 接口，仍为本地建单（local 标记），其流转也只在本地生效，刷新后不保留。
  *
  * 状态机：待派单 →（派单）待接单 →（接单）维修中 →（完工提交）待验收 →（验收通过）已完成
  *         验收退回则回到「维修中」。
  */
-import { computed, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
+import request from '@/utils/request'
 import {
-  mockRepairs,
   REPAIR_STATUS,
   REPAIR_STATUS_TAG,
   REPAIR_LEVELS,
@@ -23,19 +27,55 @@ import {
   syncDeviceStatus,
   createRepair
 } from '@/mock/repairData'
-import { getLoginUsers } from '@/mock/accountData'
 import { mockDevices } from '@/mock/deviceData'
 import { useUserStore } from '@/store/user'
 
 const userStore = useUserStore()
-/** 当前登录人昵称 */
+/** 当前登录人昵称（登录接口返回的 nickname 即 sys_user.name，与工单维修人同源） */
 const myNickname = computed(() => userStore.userInfo?.nickname || '')
 /** 管理员：可派单、验收；农户：只能处理派给自己的工单 */
 const isManager = computed(() => ['super_admin', 'park_manager'].includes(userStore.role))
 const isMine = (row) => row.assignee === myNickname.value
+/** 接单 / 完工：后端仅允许被派单人操作；本地报修单沿用原管理员可代操作逻辑 */
+const canHandle = (row) => (row.local ? isManager.value || isMine(row) : isMine(row))
 
 /* ========== 1. 列表与筛选 ========== */
-const repairList = ref(mockRepairs)
+/** 接口状态编码 → 页面中文状态 */
+const API_STATUS_TEXT = {
+  pending: '待派单',
+  assigned: '待接单',
+  repairing: '维修中',
+  completed: '待验收',
+  verified: '已完成'
+}
+
+/** 列表数据：来自 GET /v1/iot/repairs */
+const repairList = ref([])
+/** 加载中标记 */
+const loading = ref(false)
+
+/** 拉取工单列表（取全量后在前端做页签 / 关键字 / 级别过滤） */
+const loadRepairs = async () => {
+  loading.value = true
+  try {
+    const res = await request.get('/iot/repairs', {
+      params: { page: 1, size: 100 }
+    })
+    repairList.value = res.data.records.map((item) => ({
+      ...item,
+      level: item.priority,
+      status: API_STATUS_TEXT[item.status] || item.status,
+      createdAt: item.reportTime,
+      local: false
+    }))
+  } finally {
+    loading.value = false
+  }
+}
+
+onMounted(() => {
+  loadRepairs()
+})
 
 const activeTab = ref('all')
 const tabs = computed(() => [
@@ -83,8 +123,8 @@ const openDialog = (mode, row) => {
   dialogVisible.value = true
   if (mode === 'assign') {
     assignForm.assignee = row.assignee || ''
-    assignForm.level = row.level
-    assignForm.remark = ''
+    // 打开派单弹窗时拉取可派单的启用账号
+    loadStaff()
   }
   if (mode === 'finish') {
     finishForm.faultReason = ''
@@ -106,8 +146,8 @@ const detailRows = computed(() => {
   return [
     { label: '工单号', value: r.code },
     { label: '设备', value: `${r.deviceName}（${r.deviceId}）` },
-    { label: '所属地块', value: r.parcel },
-    { label: '来源告警', value: r.alertCode || '手工报修' },
+    { label: '所属地块', value: r.parcel || '—' },
+    { label: '来源告警', value: r.alertCode || '—' },
     { label: '故障描述', value: r.faultDesc },
     { label: '报修人', value: r.reporter },
     { label: '维修人', value: r.assignee || '—' },
@@ -124,37 +164,60 @@ const detailRows = computed(() => {
 })
 
 /* ========== 3. 派单 ========== */
-/** 维修人只能从可登录系统的账号中选择 */
-const staffOptions = getLoginUsers()
-const assignForm = reactive({ assignee: '', level: '一般', remark: '' })
+/** 维修人下拉：来自系统用户接口（GET /v1/system/users），仅启用账号可被派单 */
+const staffOptions = ref([])
+const loadStaff = async () => {
+  try {
+    const res = await request.get('/system/users', {
+      params: { page: 1, size: 100 }
+    })
+    staffOptions.value = res.data.records.filter((u) => u.enabled)
+  } catch {
+    // 无权限或接口异常时保持现有选项，错误提示由请求拦截器统一给出
+  }
+}
+const assignForm = reactive({ assignee: '' })
 
-const handleAssign = () => {
+const handleAssign = async () => {
   if (!assignForm.assignee) {
     ElMessage.warning('请选择维修人员')
     return
   }
   const row = current.value
-  Object.assign(row, {
-    assignee: assignForm.assignee,
-    level: assignForm.level,
-    status: '待接单',
-    assignedAt: nowText()
+  // 本地报修单（无后端接口）：维持本地流转
+  if (row.local) {
+    Object.assign(row, {
+      assignee: assignForm.assignee,
+      status: '待接单',
+      assignedAt: nowText()
+    })
+    pushRepairStep(row, `管理员派单给 ${assignForm.assignee}`)
+    dialogVisible.value = false
+    ElMessage.success(`已派单给 ${assignForm.assignee}，等待接单`)
+    return
+  }
+  await request.post(`/iot/repairs/${row.id}/assign`, {
+    assignee: assignForm.assignee
   })
-  pushRepairStep(
-    row,
-    `管理员派单给 ${assignForm.assignee}${assignForm.remark ? `（备注：${assignForm.remark}）` : ''}`
-  )
   dialogVisible.value = false
   ElMessage.success(`已派单给 ${assignForm.assignee}，等待接单`)
+  await loadRepairs()
 }
 
 /* ========== 4. 接单 ========== */
-const handleAccept = (row) => {
-  row.status = '维修中'
-  row.acceptedAt = nowText()
-  syncDeviceStatus(row.deviceId, 'fault')
-  pushRepairStep(row, `${row.assignee} 已接单，前往现场排查`)
-  ElMessage.success('已接单，设备状态置为故障待修')
+const handleAccept = async (row) => {
+  // 本地报修单：维持本地流转
+  if (row.local) {
+    row.status = '维修中'
+    row.acceptedAt = nowText()
+    syncDeviceStatus(row.deviceId, 'fault')
+    pushRepairStep(row, `${row.assignee} 已接单，前往现场排查`)
+    ElMessage.success('已接单，设备状态置为故障待修')
+    return
+  }
+  await request.post(`/iot/repairs/${row.id}/accept`)
+  ElMessage.success('已接单，前往现场排查')
+  await loadRepairs()
 }
 
 /* ========== 5. 完工提交 ========== */
@@ -166,7 +229,7 @@ const handleFinishPhotoChange = (file) => {
 }
 const handleFinishPhotoExceed = () => ElMessage.warning('最多上传 3 张现场照片')
 
-const handleFinish = () => {
+const handleFinish = async () => {
   if (!finishForm.faultReason.trim()) {
     ElMessage.warning('请填写故障原因')
     return
@@ -180,46 +243,72 @@ const handleFinish = () => {
     return
   }
   const row = current.value
-  Object.assign(row, {
-    faultReason: finishForm.faultReason,
-    repairDesc: finishForm.repairDesc,
-    parts: finishForm.parts,
-    hours: finishForm.hours,
+  // 本地报修单：维持本地流转
+  if (row.local) {
+    Object.assign(row, {
+      faultReason: finishForm.faultReason,
+      repairDesc: finishForm.repairDesc,
+      parts: finishForm.parts,
+      hours: finishForm.hours,
+      photos: finishPhotos.value.map((p) => p.url).filter(Boolean),
+      status: '待验收',
+      finishedAt: nowText()
+    })
+    pushRepairStep(row, `${row.assignee} 提交完工：${finishForm.repairDesc}`)
+    dialogVisible.value = false
+    ElMessage.success('已提交完工，等待管理员验收')
+    return
+  }
+  await request.post(`/iot/repairs/${row.id}/complete`, {
     photos: finishPhotos.value.map((p) => p.url).filter(Boolean),
-    status: '待验收',
-    finishedAt: nowText()
+    faultReason: finishForm.faultReason.trim(),
+    repairDesc: finishForm.repairDesc.trim(),
+    parts: finishForm.parts.trim(),
+    hours: finishForm.hours
   })
-  pushRepairStep(row, `${row.assignee} 提交完工：${finishForm.repairDesc}`)
   dialogVisible.value = false
   ElMessage.success('已提交完工，等待管理员验收')
+  await loadRepairs()
 }
 
 /* ========== 6. 验收 ========== */
 const verifyForm = reactive({ result: '通过', opinion: '' })
 
-const handleVerify = () => {
+const handleVerify = async () => {
   const row = current.value
-  if (verifyForm.result === '通过') {
-    Object.assign(row, {
-      status: '已完成',
-      verifyBy: '当前用户',
-      verifyAt: nowText(),
-      result: '已修复'
-    })
-    syncDeviceStatus(row.deviceId, 'online')
-    pushRepairStep(row, '验收通过：设备恢复正常，工单闭环')
-    ElMessage.success('验收通过，设备状态已恢复在线')
-  } else {
-    if (!verifyForm.opinion.trim()) {
-      ElMessage.warning('退回返工时请填写验收意见')
-      return
-    }
-    row.status = '维修中'
-    row.verifyOpinion = verifyForm.opinion
-    pushRepairStep(row, `验收退回：${verifyForm.opinion}`)
-    ElMessage.warning('已退回维修人返工')
+  if (verifyForm.result !== '通过' && !verifyForm.opinion.trim()) {
+    ElMessage.warning('退回返工时请填写验收意见')
+    return
   }
+  // 本地报修单：维持本地流转
+  if (row.local) {
+    if (verifyForm.result === '通过') {
+      Object.assign(row, {
+        status: '已完成',
+        verifyBy: '当前用户',
+        verifyAt: nowText(),
+        result: '已修复'
+      })
+      syncDeviceStatus(row.deviceId, 'online')
+      pushRepairStep(row, '验收通过：设备恢复正常，工单闭环')
+      ElMessage.success('验收通过，设备状态已恢复在线')
+    } else {
+      row.status = '维修中'
+      row.verifyOpinion = verifyForm.opinion
+      pushRepairStep(row, `验收退回：${verifyForm.opinion}`)
+      ElMessage.warning('已退回维修人返工')
+    }
+    dialogVisible.value = false
+    return
+  }
+  const passed = verifyForm.result === '通过'
+  await request.post(`/iot/repairs/${row.id}/verify`, {
+    result: passed ? 'pass' : 'reject',
+    remark: verifyForm.opinion.trim()
+  })
   dialogVisible.value = false
+  ElMessage.success(passed ? '验收通过，工单闭环' : '已退回维修人返工')
+  await loadRepairs()
 }
 
 /* ========== 7. 设备报修（手工建单） ========== */
@@ -257,6 +346,8 @@ const handleReport = () => {
   }
   reportVisible.value = false
   activeTab.value = '待派单'
+  // 本地建单（后端暂无创建报修接口）：挂到当前列表顶部展示，刷新后不保留
+  repairList.value.unshift(Object.assign(res.repair, { local: true }))
   ElMessage.success(`已生成维修工单 ${res.repair.code}，请派单`)
 }
 </script>
@@ -295,7 +386,7 @@ const handleReport = () => {
         </el-select>
       </div>
 
-      <el-table :data="filteredData" stripe class="repair-table">
+      <el-table v-loading="loading" :data="filteredData" stripe class="repair-table">
         <el-table-column prop="code" label="工单号" min-width="160" />
         <el-table-column label="设备" min-width="170">
           <template #default="{ row }">
@@ -337,7 +428,7 @@ const handleReport = () => {
               派单
             </el-button>
             <el-button
-              v-else-if="row.status === '待接单' && (isManager || isMine(row))"
+              v-else-if="row.status === '待接单' && canHandle(row)"
               link
               class="action-btn"
               @click="handleAccept(row)"
@@ -345,7 +436,7 @@ const handleReport = () => {
               接单
             </el-button>
             <el-button
-              v-else-if="row.status === '维修中' && (isManager || isMine(row))"
+              v-else-if="row.status === '维修中' && canHandle(row)"
               link
               class="action-btn"
               @click="openDialog('finish', row)"
@@ -394,25 +485,15 @@ const handleReport = () => {
           </div>
         </div>
         <el-form-item label="维修人员" required>
-          <el-select v-model="assignForm.assignee" placeholder="请选择维修人员">
+          <el-select v-model="assignForm.assignee" placeholder="请选择维修人员" filterable>
             <el-option
               v-for="s in staffOptions"
               :key="s.username"
-              :label="s.label"
-              :value="s.nickname"
+              :label="`${s.name}（${s.username}）`"
+              :value="s.name"
             />
           </el-select>
         </el-form-item>
-        <div class="form-grid">
-          <el-form-item label="紧急程度">
-            <el-select v-model="assignForm.level">
-              <el-option v-for="l in REPAIR_LEVELS" :key="l" :label="l" :value="l" />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="派单备注">
-            <el-input v-model="assignForm.remark" placeholder="如：优先处理，注意断电" />
-          </el-form-item>
-        </div>
       </el-form>
 
       <!-- 完工提交 -->
@@ -456,16 +537,16 @@ const handleReport = () => {
       <el-form v-else-if="dialogMode === 'verify'" label-position="top" class="dialog-form">
         <div class="readonly-box">
           <div class="readonly-row">
-            <span class="readonly-label">故障原因</span>
-            <span class="readonly-value">{{ current?.faultReason }}</span>
+            <span class="readonly-label">设备</span>
+            <span class="readonly-value">{{ current?.deviceName }}（{{ current?.deviceId }}）</span>
           </div>
           <div class="readonly-row">
-            <span class="readonly-label">处理过程</span>
-            <span class="readonly-value">{{ current?.repairDesc }}</span>
+            <span class="readonly-label">故障描述</span>
+            <span class="readonly-value">{{ current?.faultDesc }}</span>
           </div>
           <div class="readonly-row">
-            <span class="readonly-label">更换配件 / 耗时</span>
-            <span class="readonly-value">{{ current?.parts || '无' }} / {{ current?.hours }} 小时</span>
+            <span class="readonly-label">维修人</span>
+            <span class="readonly-value">{{ current?.assignee || '—' }}</span>
           </div>
         </div>
         <el-form-item label="验收结论">
@@ -502,17 +583,19 @@ const handleReport = () => {
           </div>
         </div>
 
-        <div class="timeline-title">处理流转</div>
-        <el-timeline>
-          <el-timeline-item
-            v-for="(step, i) in current?.steps || []"
-            :key="i"
-            type="success"
-            :timestamp="step.time"
-          >
-            {{ step.text }}
-          </el-timeline-item>
-        </el-timeline>
+        <template v-if="current?.steps?.length">
+          <div class="timeline-title">处理流转</div>
+          <el-timeline>
+            <el-timeline-item
+              v-for="(step, i) in current.steps"
+              :key="i"
+              type="success"
+              :timestamp="step.time"
+            >
+              {{ step.text }}
+            </el-timeline-item>
+          </el-timeline>
+        </template>
       </div>
 
       <template #footer>

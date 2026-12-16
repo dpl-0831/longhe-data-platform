@@ -26,7 +26,7 @@ const profile = reactive({
   phone: storeInfo?.phone || '13800138000',
   email: storeInfo?.email || 'admin@agrismart.cn',
   role: userStore.roleName || '超级管理员',
-  dept: '智慧农业事业部',
+  dept: '陇禾数据事业部',
   intro: storeInfo?.intro || '负责园区设备接入、告警处理与系统运维。',
   avatar: storeInfo?.avatar || ''
 })

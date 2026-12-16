@@ -13,7 +13,7 @@ import { Search } from '@element-plus/icons-vue'
 
 /* ========== 1. 系统参数（sys_config） ========== */
 const configs = ref([
-  { key: 'system.site.name', value: '智慧农业综合管理平台', desc: '系统名称，展示于登录页与导航栏', updatedAt: '2026-05-20 09:00' },
+  { key: 'system.site.name', value: '陇禾数据管控平台', desc: '系统名称，展示于登录页与导航栏', updatedAt: '2026-05-20 09:00' },
   { key: 'trace.scan.url', value: 'https://agri.example.com/h5/trace', desc: '溯源码扫码跳转地址（H5 溯源页）', updatedAt: '2026-05-21 14:12' },
   { key: 'device.offline.minutes', value: '10', desc: '设备离线判定时长（分钟）', updatedAt: '2026-05-22 10:35' },
   { key: 'alert.retry.times', value: '3', desc: '告警通知失败后的重试次数', updatedAt: '2026-05-25 16:08' },

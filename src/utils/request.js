@@ -45,6 +45,11 @@ service.interceptors.response.use(
 
     // 401：登录态失效 → 清除 token 并跳转登录页
     if (status === 401) {
+      // 登录接口的 401 表示「账号或密码错误」：不清理会话、不跳转、不在此提示，
+      // 交由登录页 catch 展示后端业务 message（避免误提示为登录态失效）
+      if (error.config?.url?.includes('/auth/login')) {
+        return Promise.reject(error)
+      }
       const userStore = useUserStore()
       userStore.resetAuth()
       ElMessage.error('登录状态已失效，请重新登录')

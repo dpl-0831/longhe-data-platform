@@ -191,7 +191,7 @@ const handleLogin = async () => {
       </svg>
 
       <!-- 主副标题 -->
-      <h1 class="brand-title">智慧农业综合管理平台</h1>
+      <h1 class="brand-title">陇禾数据管控平台</h1>
       <p class="brand-subtitle">数据驱动农业 · 精准管理高效生产</p>
     </section>
 

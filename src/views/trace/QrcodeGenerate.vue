@@ -170,7 +170,7 @@ const drawCard = async (canvas, code) => {
   ctx.fillText('扫码查看产品溯源信息', W / 2, oy + qrSize + 96)
   ctx.fillStyle = '#909399'
   ctx.font = '12px sans-serif'
-  ctx.fillText('智慧农业综合管理平台', W / 2, H - 20)
+  ctx.fillText('陇禾数据管控平台', W / 2, H - 20)
 }
 
 /** 通过 a 标签触发 PNG 真下载 */

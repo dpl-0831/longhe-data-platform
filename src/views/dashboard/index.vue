@@ -17,8 +17,8 @@ import { useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
 import { init as echartsInit, linearGradient } from '@/utils/charts'
 import { CHART_COLORS } from '@/utils/theme'
+import request from '@/utils/request'
 import { DEVICE_TOTAL_COUNT } from '@/mock/deviceData'
-import { mockAlerts, ALERT_LEVEL_TAG } from '@/mock/alertData'
 import {
   Sunny,
   Odometer,
@@ -33,12 +33,6 @@ import {
  * 使用 ref 包裹，便于实时模拟时驱动视图更新。
  * value 保持字符串，直接渲染时不会带上单位小数。
  */
-/** 今日告警条数：从告警单源 mockAlerts 实时统计（time 前 10 位 = 本地今天日期） */
-const todayStr = new Date().toLocaleDateString('sv-SE')
-const todayAlertCount = mockAlerts.filter(
-  (a) => String(a.time || '').slice(0, 10) === todayStr
-).length
-
 const kpiList = ref([
   {
     label: '今日均温',
@@ -72,7 +66,7 @@ const kpiList = ref([
   },
   {
     label: '今日告警',
-    value: String(todayAlertCount),
+    value: '0', // 进入页面后由 GET /v1/dashboard/overview 回填真实条数
     unit: '条',
     icon: markRaw(Bell),
     iconClass: 'kpi-icon--red',
@@ -104,15 +98,36 @@ const deviceStatusData = [
 ]
 
 /* ========== 3. 告警列表 ========== */
-/** 底部「实时环境告警」：取告警单源 mockAlerts 最近 4 条，映射为卡片展示结构（空数据时列表为空，无硬编码） */
-const alertList = mockAlerts.slice(0, 4).map((a) => ({
-  id: a.id,
-  title: a.title,
-  desc: a.content,
-  time: String(a.time || '').slice(11, 16),
-  level: ALERT_LEVEL_TAG[a.level] || 'info',
-  handled: a.status !== '未处理'
-}))
+/** 底部「实时环境告警」：来自 GET /v1/dashboard/overview 的 latestAlerts（空数据时列表为空） */
+const alertList = ref([])
+
+/** 告警级别 → 圆点样式（接口返回 紧急 / 重要 / 一般） */
+const LEVEL_DOT = { 紧急: 'danger', 重要: 'warning', 一般: 'info' }
+
+/**
+ * 拉取工作台总览：
+ * 1. 「今日告警」卡片回填 kpi.todayAlertCount（按告警发生日期统计）；
+ * 2. 底部告警列表回填 latestAlerts。
+ * 温度 / 湿度等其余指标暂仍为本地演示值。
+ */
+const loadOverview = async () => {
+  try {
+    const res = await request.get('/dashboard/overview', { params: { limit: 4 } })
+    const data = res.data
+    const alertKpi = kpiList.value.find((item) => item.label === '今日告警')
+    if (alertKpi) alertKpi.value = String(data.kpi.todayAlertCount)
+    alertList.value = data.latestAlerts.map((a) => ({
+      id: a.id,
+      title: a.title,
+      desc: a.content,
+      time: a.time,
+      level: LEVEL_DOT[a.level] || 'info',
+      handled: a.status !== '未处理'
+    }))
+  } catch {
+    // 请求失败保持空列表，错误提示由请求拦截器统一给出
+  }
+}
 
 const router = useRouter()
 
@@ -366,6 +381,7 @@ const showOfflineAlert = () => {
 const handleOffline = () => showOfflineAlert()
 
 onMounted(() => {
+  loadOverview()
   initCharts()
   window.addEventListener('resize', handleResize)
 

@@ -3,24 +3,20 @@
  * 设备管理页（src/views/device/index.vue）
  *
  * 页面结构：
- * 1. 顶部 4 个统计卡片（设备总数 / 在线 / 离线 / 故障），数据由 Mock 列表动态计算；
+ * 1. 顶部 4 个统计卡片（设备总数 / 在线 / 离线 / 故障），数据由列表接口返回的 stats 提供；
  * 2. 主体表格卡片：搜索（名称/MAC）+ 状态筛选 + 新增设备按钮；
  * 3. 新增 / 编辑 / 查看详情弹窗；
  * 4. 删除二次确认。
  *
- * 说明：当前使用本地 Mock 数据，后续接入接口时替换 tableData 来源即可。
+ * 说明：列表、新增、编辑、删除均走后端真实接口（/v1/iot/devices），
+ * 本地仅保留设备类型、所属大棚等静态字典选项。
  */
-import { computed, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Search, Plus } from '@element-plus/icons-vue'
 import { useRouter } from 'vue-router'
-import {
-  DEVICE_STATUS,
-  DEVICE_TYPE_OPTIONS,
-  GREENHOUSE_OPTIONS,
-  mockDevices
-} from '@/mock/deviceData'
-import { genSerial } from '@/utils/genSerial'
+import request from '@/utils/request'
+import { DEVICE_STATUS, DEVICE_TYPE_OPTIONS } from '@/mock/deviceData'
 
 const router = useRouter()
 
@@ -33,21 +29,58 @@ const getStatus = (row) => statusMap[row.status] || statusMap.offline
 
 /** 弹窗下拉选项 */
 const typeOptions = DEVICE_TYPE_OPTIONS
-const greenhouseOptions = GREENHOUSE_OPTIONS
 
-/* ========== 2. Mock 数据 ========== */
-/** 列表数据：直接引用共享 Mock 数组，增删改与详情页实时同步（同一数据源） */
-const tableData = ref(mockDevices)
+/* ========== 2. 列表数据（真实接口） ========== */
+/** 列表数据：来自 GET /v1/iot/devices */
+const tableData = ref([])
+/** 接口返回的状态统计（全表口径，非当前页） */
+const serverStats = ref({ total: 0, online: 0, offline: 0, fault: 0 })
+/** 加载中标记 */
+const loading = ref(false)
 
-/* ========== 3. 统计卡片（动态计算） ========== */
-const stats = computed(() => {
-  // 单次遍历完成全部计数，避免每个统计项各做一次全表 filter
-  const result = { total: tableData.value.length, online: 0, offline: 0, fault: 0 }
-  for (const item of tableData.value) {
-    if (['online', 'offline', 'fault'].includes(item.status)) result[item.status] += 1
+/** 拉取设备列表：keyword / status 走接口参数，由服务端过滤 */
+const loadData = async () => {
+  loading.value = true
+  try {
+    const res = await request.get('/iot/devices', {
+      params: {
+        page: 1,
+        size: 100,
+        status: query.status || undefined,
+        keyword: query.keyword.trim() || undefined
+      }
+    })
+    tableData.value = res.data.records
+    serverStats.value = {
+      total: res.data.total,
+      online: res.data.stats.online,
+      offline: res.data.stats.offline,
+      fault: res.data.stats.fault
+    }
+  } finally {
+    loading.value = false
   }
-  return result
+}
+
+/** 页面加载后拉取一次 */
+onMounted(() => {
+  loadData()
+  loadParcels()
 })
+
+/** 所属大棚下拉：来自真实地块接口（后端按地块名匹配，不能用本地字典） */
+const parcelOptions = ref([])
+/** 模板绑定名（与弹窗表单字段 greenhouse 对应） */
+const greenhouseOptions = parcelOptions
+const loadParcels = async () => {
+  const res = await request.get('/farm/parcels', {
+    params: { page: 1, size: 100 }
+  })
+  parcelOptions.value = res.data.records.map((item) => item.name)
+}
+
+/* ========== 3. 统计卡片（接口统计） ========== */
+const stats = computed(() => serverStats.value)
 
 /* ========== 4. 筛选 ========== */
 /** 工具栏查询条件 */
@@ -56,19 +89,14 @@ const query = reactive({
   status: ''
 })
 
-/** 表格展示数据：按名称 / MAC 搜索 + 状态筛选 */
-const filteredData = computed(() => {
-  const keyword = query.keyword.trim().toLowerCase()
+/** 表格展示数据：keyword / status 已由接口过滤，这里直接展示 */
+const filteredData = computed(() => tableData.value)
 
-  return tableData.value.filter((item) => {
-    const matchKeyword =
-      !keyword ||
-      item.name.toLowerCase().includes(keyword) ||
-      item.mac.toLowerCase().includes(keyword)
-    const matchStatus = !query.status || item.status === query.status
-    return matchKeyword && matchStatus
-  })
-})
+/** 查询条件变化时重新请求接口 */
+watch(
+  () => [query.keyword, query.status],
+  () => loadData()
+)
 
 /* ========== 5. 新增 / 编辑弹窗 ========== */
 const dialogVisible = ref(false)
@@ -136,41 +164,53 @@ const openDialog = (mode, row) => {
   }
 }
 
-/** 新增：插入列表首位（编号走统一序号工具，本地模拟） */
-const handleAdd = () => {
-  tableData.value.unshift({
-    id: genSerial('DEV-'),
-    status: 'offline', // 新建设备默认离线，等待接入
-    accessTime: '未接入',
-    latest: { temperature: '-', humidity: '-', time: '--:--:--' },
-    ...form
+/** MAC 归一化：后端只接受冒号分隔格式，提交前把连字符转冒号并统一大写 */
+const normalizeMac = (mac) => mac.replace(/-/g, ':').toUpperCase()
+
+/** 新增：POST /v1/iot/devices，成功后重新拉取列表（编号由后端生成） */
+const handleAdd = async () => {
+  await request.post('/iot/devices', {
+    name: form.name,
+    mac: normalizeMac(form.mac),
+    type: form.type,
+    greenhouse: form.greenhouse
   })
   ElMessage.success('新增成功')
-  return true
+  await loadData()
 }
 
-/** 编辑：更新对应行；未命中目标时提示失败，不误报成功 */
-const handleEdit = () => {
-  const target = tableData.value.find((item) => item.id === editingId.value)
-  if (!target) {
-    ElMessage.error('设备不存在，保存失败')
-    return false
-  }
-  Object.assign(target, form)
+/** 编辑：PUT /v1/iot/devices/{id}，成功后重新拉取列表 */
+const handleEdit = async () => {
+  await request.put(`/iot/devices/${editingId.value}`, {
+    name: form.name,
+    mac: normalizeMac(form.mac),
+    type: form.type,
+    greenhouse: form.greenhouse
+  })
   ElMessage.success('保存成功')
-  return true
+  await loadData()
 }
 
 /** 保存：校验通过后按弹窗模式分发到新增 / 编辑，成功才关闭弹窗 */
-const handleSave = () => {
-  formRef.value?.validate((valid) => {
-    if (!valid) return
-    const success = dialogMode.value === 'add' ? handleAdd() : handleEdit()
-    if (success) dialogVisible.value = false
-  })
+const handleSave = async () => {
+  try {
+    await formRef.value?.validate()
+  } catch {
+    return // 校验不通过，错误提示由表单展示
+  }
+  try {
+    if (dialogMode.value === 'add') {
+      await handleAdd()
+    } else {
+      await handleEdit()
+    }
+    dialogVisible.value = false
+  } catch {
+    // 业务错误（MAC 重复、格式不符等）已由 request 拦截器统一提示
+  }
 }
 
-/** 删除：二次确认后从列表移除 */
+/** 删除：二次确认后调用 DELETE 接口，成功后重新拉取列表 */
 const handleDelete = async (row) => {
   try {
     await ElMessageBox.confirm(`确定删除设备「${row.name}」吗？`, '提示', {
@@ -178,12 +218,15 @@ const handleDelete = async (row) => {
       cancelButtonText: '取消',
       type: 'warning'
     })
-    // splice 原地删除，保持共享数组引用不变，详情页可见删除结果
-    const index = tableData.value.findIndex((item) => item.id === row.id)
-    if (index > -1) tableData.value.splice(index, 1)
-    ElMessage.success('删除成功')
   } catch {
-    // 用户取消
+    return // 用户取消
+  }
+  try {
+    await request.delete(`/iot/devices/${row.id}`)
+    ElMessage.success('删除成功')
+    await loadData()
+  } catch {
+    // 有未完成维修工单等业务拦截（40907）已由拦截器提示
   }
 }
 </script>

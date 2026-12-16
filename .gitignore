@@ -44,4 +44,10 @@ __screenshots__/
 
 # 后端构建产物与导出临时文件
 server/target/
+backend/target/
 server/storage/exports/
+
+# 软著申请材料（不入库）
+软件说明书_*
+源代码文档_*
+软著源代码材料_*

@@ -1,5 +1,5 @@
 /**
- * 路由配置 —— 智慧农业综合管理平台
+ * 路由配置 —— 陇禾数据管控平台
  *
  * 结构说明：
  * - /login        登录页（独立页面，不套主框架布局）
@@ -415,8 +415,8 @@ router.beforeEach((to) => {
 
   // 设置浏览器标签页标题
   document.title = to.meta.title
-    ? `${to.meta.title} - 智慧农业综合管理平台`
-    : '智慧农业综合管理平台'
+    ? `${to.meta.title} - 陇禾数据管控平台`
+    : '陇禾数据管控平台'
 
   // 白名单页面免登录
   if (WHITE_LIST.includes(to.path)) {

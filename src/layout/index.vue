@@ -180,7 +180,7 @@ onUnmounted(() => {
         <span class="brand-logo">
           <el-icon :size="20"><Monitor /></el-icon>
         </span>
-        <span class="brand-name">智慧农业平台</span>
+        <span class="brand-name">陇禾数据管控平台</span>
       </div>
 
       <!-- 中间：水平菜单导航（可横向滚动：鼠标拖拽 / 手指滑动 + 惯性） -->
@@ -257,7 +257,7 @@ onUnmounted(() => {
 
         <!-- 页脚：极简一行版权信息 -->
         <p class="page-footer">
-          Copyright © 2026 智慧农业综合管理平台 · All Rights Reserved
+          Copyright © 2026 陇禾数据管控平台 · All Rights Reserved
         </p>
       </div>
     </main>
