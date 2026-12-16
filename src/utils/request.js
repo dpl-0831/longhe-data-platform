@@ -16,7 +16,8 @@ import router from '@/router'
 import { useUserStore } from '@/store/user'
 
 const service = axios.create({
-  baseURL: 'http://localhost:8080/api/v1',
+  // 本地开发默认直连后端；公网部署时由构建注入 VITE_API_BASE（如 https://xxx/api/v1）
+  baseURL: import.meta.env.VITE_API_BASE || 'http://localhost:8080/api/v1',
   timeout: 10000
 })
 
